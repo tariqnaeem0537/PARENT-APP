@@ -351,6 +351,12 @@ app.delete('/api/rules/:id', requireParent, (req, res) => {
   if (!rule) return sendErr(res, 404, 'Rule not found.');
   if (!childInFamily(req, rule.child_id)) return sendErr(res, 404, 'Rule not found.');
   db.prepare('DELETE FROM rules WHERE id = ?').run(req.params.id);
+  // Keep the two lists in sync (Shaun, 2026-12-06): removing the
+  // rule also removes the app from the child's Today list.
+  if (rule.app_name) {
+    db.prepare('DELETE FROM usage_daily WHERE child_id = ? AND date = ? AND app_name = ?')
+      .run(rule.child_id, todayStr(), rule.app_name);
+  }
   res.json({ ok: true });
 });
 
@@ -820,9 +826,10 @@ app.post('/api/children/:id/usage', (req, res) => {
 
 // Remove an app from a child's Today list (Shaun, 2026-12-06): the
 // parent taps Remove next to an app, today's usage row for it is
-// deleted so it leaves the list, and a per-app rule is created (or
-// updated) blocking that app, so it stays off. The parent can unblock
-// it later under Per-app rules.
+// deleted so it leaves the list, and its per-app rule is deleted
+// too, so it leaves the Per-app rules list as well — the two lists
+// stay in sync. (To block an app without removing it, use Block
+// under Per-app rules instead.)
 app.post('/api/children/:id/usage/remove', requireParent, (req, res) => {
   const found = childInFamily(req, req.params.id);
   if (!found) return sendErr(res, 404, 'Child not found.');
@@ -830,15 +837,9 @@ app.post('/api/children/:id/usage/remove', requireParent, (req, res) => {
   if (!appName) return sendErr(res, 400, 'An app name is required.');
   db.prepare('DELETE FROM usage_daily WHERE child_id = ? AND date = ? AND app_name = ?')
     .run(found.child.id, todayStr(), appName);
-  const existing = db.prepare('SELECT * FROM rules WHERE child_id = ? AND app_name = ?').get(found.child.id, appName);
-  if (existing) {
-    db.prepare("UPDATE rules SET blocked = 1, updated_at = datetime('now') WHERE id = ?").run(existing.id);
-  } else {
-    db.prepare(
-      'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, NULL, NULL, ?, NULL, 1)',
-    ).run(uid(), found.child.id, appName);
-  }
-  res.json({ ok: true, childId: found.child.id, appName, blocked: true });
+  db.prepare('DELETE FROM rules WHERE child_id = ? AND app_name = ?')
+    .run(found.child.id, appName);
+  res.json({ ok: true, childId: found.child.id, appName, removed: true });
 });
 
 // Change the time allowed on one app (Shaun, 2026-12-06): the parent

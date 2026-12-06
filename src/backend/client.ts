@@ -264,9 +264,10 @@ export async function latestLocation(childId: string): Promise<{ latitude: numbe
   return get(`/api/children/${childId}/location/latest`);
 }
 
-export async function removeAppFromToday(childId: string, appName: string): Promise<{ ok: boolean; blocked: boolean }> {
-  // Removes the app from the child's Today list and blocks it.
-  // The parent can unblock it later via the per-app rules.
+export async function removeAppFromToday(childId: string, appName: string): Promise<{ ok: boolean; removed: boolean }> {
+  // Removes the app from the child's Today list and from Per-app
+  // rules as well, so the two lists stay in sync. To block an app
+  // without removing it, use the Block button on its rule instead.
   return post(`/api/children/${childId}/usage/remove`, { appName });
 }
 

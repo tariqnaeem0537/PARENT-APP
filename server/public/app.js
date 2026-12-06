@@ -151,7 +151,7 @@ async function openChild(id) {
       <div class="row app-row muted" style="font-size:.85rem;border-bottom:1px solid var(--line)"><span></span><span>App</span><span class="app-num">Actual</span><span class="app-num">Allowed</span><span></span></div>
       ${detail.usageToday.map((u) => `<div class="row app-row" draggable="true" data-app="${esc(u.appName)}"><span class="drag-handle" title="Hold and drag to move this app up or down">⠿</span><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span class="app-num">${u.minutesToday} min</span><span class="app-num">${u.limitMinutes != null ? u.limitMinutes + ' min' : 'no limit'}</span><span class="app-btns"><button data-limit-app="${esc(u.appName)}" data-limit-delta="-5" class="secondary" title="Allow 5 minutes less">−</button> <button data-limit-app="${esc(u.appName)}" data-limit-delta="5" class="secondary" title="Allow 5 minutes more">+</button> <button data-remove-app="${esc(u.appName)}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
       <p class="hint">Hold the <strong>⠿</strong> handle next to an app and drag it up or down to put the apps in whatever order you want — the order is saved.</p>
-      <p class="hint">+ and − change the time allowed on that app by 5 minutes. Reset limits puts the daily limit back to 180 minutes (3 hours), YouTube to 60 minutes allowed, and every other app back to unlimited. Remove takes the app off ${esc(detail.name)}'s list and blocks it. You can unblock it again under Per-app rules below.</p>
+      <p class="hint">+ and − change the time allowed on that app by 5 minutes. Reset limits puts the daily limit back to 180 minutes (3 hours), YouTube to 60 minutes allowed, and every other app back to unlimited. Remove takes the app off this list and off Per-app rules as well. To block an app without removing it, use Block under Per-app rules below.</p>
       <p class="muted">Last 7 days: ${week.map((d) => `${d.date.slice(5)}: ${d.totalMinutes}m`).join(' · ') || '—'}</p>
       <h4>Controls</h4>
       <label class="toggle-label"><input type="checkbox" id="internetToggle" ${detail.internetOn ? 'checked' : ''}> Internet browsing on</label>
@@ -303,7 +303,7 @@ async function openChild(id) {
   $('childDetail').querySelectorAll('[data-remove-app]').forEach((b) => {
     b.onclick = async () => {
       const appName = b.dataset.removeApp;
-      if (!confirm(`Remove ${appName} for ${detail.name}? It will leave today's list and be blocked. You can unblock it later under Per-app rules.`)) return;
+      if (!confirm(`Remove ${appName} for ${detail.name}? It will leave today's list and Per-app rules as well.`)) return;
       try {
         await api('/api/children/' + id + '/usage/remove', { method: 'POST', body: JSON.stringify({ appName }) });
         await refreshAll(); await openChild(id);
@@ -322,7 +322,7 @@ async function openChild(id) {
   };
   $('childDetail').querySelectorAll('[data-del-rule]').forEach((b) => {
     b.onclick = async () => {
-      if (!confirm('Remove this app rule?')) return;
+      if (!confirm('Remove this app rule? It will also leave ' + detail.name + '’s Today list.')) return;
       await api('/api/rules/' + b.dataset.delRule, { method: 'DELETE' });
       await refreshAll(); await openChild(id);
     };
