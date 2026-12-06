@@ -34,6 +34,11 @@ label input { display:block; width:100%; margin-top:.25rem; }
 .pill.grey { background:#f3f4f6; color:var(--muted); }
 .row { display:flex; justify-content:space-between; gap:1rem; align-items:center; padding:.5rem 0; border-bottom:1px solid var(--line); }
 .row:last-child { border-bottom:0; }
+/* Today app list: Actual and Allowed each sit directly above their
+   number, with the − / + / Remove buttons in their own column. */
+.app-row { display:grid; grid-template-columns: minmax(0, 1fr) 85px 85px auto; align-items:center; }
+.app-num { text-align:right; white-space:nowrap; }
+.app-btns { display:flex; gap:.3rem; align-items:center; }
 .muted { color:var(--muted); }
 .big-code { font-size:2.5rem; letter-spacing:.35rem; font-weight:700; text-align:center; margin:.5rem 0; }
 .word-group { margin:1rem 0; }
