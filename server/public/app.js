@@ -148,8 +148,8 @@ async function openChild(id) {
       <h3>${esc(detail.name)} — today</h3>
       ${detail.paired ? '' : `<p><span class="pill grey">Not paired yet</span> ${esc(detail.name)}'s phone isn't paired yet, so there is no screen time, no safe places and no arrivals to show. Pair it from the <strong>Setup</strong> tab — once it is paired, this page fills in exactly like Mia's and Jack's.</p>`}
       <p><strong>${detail.totalMinutesToday} min</strong> of ${detail.dailyLimitMinutes} min limit</p>
-      ${detail.usageToday.map((u) => `<div class="row"><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span>${u.minutesToday} min${u.limitMinutes ? ' / ' + u.limitMinutes + ' min' : ''} <button data-remove-app="${esc(u.appName)}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
-      <p class="hint">Remove takes the app off ${esc(detail.name)}'s list and blocks it. You can unblock it again under Per-app rules below.</p>
+      ${detail.usageToday.map((u) => `<div class="row"><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span>${u.minutesToday} min${u.limitMinutes != null ? ' / ' + u.limitMinutes + ' min' : ' · no limit'} <button data-limit-app="${esc(u.appName)}" data-limit-delta="-5" class="secondary" title="Allow 5 minutes less">−</button> <button data-limit-app="${esc(u.appName)}" data-limit-delta="5" class="secondary" title="Allow 5 minutes more">+</button> <button data-remove-app="${esc(u.appName)}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
+      <p class="hint">+ and − change the time allowed on that app by 5 minutes. Remove takes the app off ${esc(detail.name)}'s list and blocks it. You can unblock it again under Per-app rules below.</p>
       <p class="muted">Last 7 days: ${week.map((d) => `${d.date.slice(5)}: ${d.totalMinutes}m`).join(' · ') || '—'}</p>
       <h4>Controls</h4>
       <label class="toggle-label"><input type="checkbox" id="internetToggle" ${detail.internetOn ? 'checked' : ''}> Internet browsing on</label>
@@ -208,6 +208,20 @@ async function openChild(id) {
     }) });
     await refreshAll(); await openChild(id);
   };
+  $('childDetail').querySelectorAll('[data-limit-app]').forEach((b) => {
+    b.onclick = async () => {
+      const appName = b.dataset.limitApp;
+      const delta = Number(b.dataset.limitDelta);
+      const row = detail.usageToday.find((u) => u.appName === appName);
+      if (!row) return;
+      const current = row.limitMinutes != null ? row.limitMinutes : row.minutesToday;
+      const limitMinutes = Math.max(0, current + delta);
+      try {
+        await api('/api/children/' + id + '/usage/limit', { method: 'POST', body: JSON.stringify({ appName, limitMinutes }) });
+        await refreshAll(); await openChild(id);
+      } catch (err) { showError(err.message); }
+    };
+  });
   $('childDetail').querySelectorAll('[data-remove-app]').forEach((b) => {
     b.onclick = async () => {
       const appName = b.dataset.removeApp;

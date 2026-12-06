@@ -807,6 +807,32 @@ app.post('/api/children/:id/usage/remove', requireParent, (req, res) => {
   res.json({ ok: true, childId: found.child.id, appName, blocked: true });
 });
 
+// Change the time allowed on one app (Shaun, 2026-12-06): the parent
+// taps + or − next to an app in the Today list. The step is 5 minutes.
+// It updates the per-app rule (created if there is not one yet — that
+// is what the child's phone enforces) and today's usage row, so the
+// list shows the new limit straight away. A limit of 0 means no time
+// allowed on that app.
+app.post('/api/children/:id/usage/limit', requireParent, (req, res) => {
+  const found = childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const { appName, limitMinutes } = req.body || {};
+  if (!appName || !Number.isInteger(limitMinutes) || limitMinutes < 0) {
+    return sendErr(res, 400, 'An app name and a limit of 0 minutes or more are required.');
+  }
+  db.prepare('UPDATE usage_daily SET limit_minutes = ? WHERE child_id = ? AND date = ? AND app_name = ?')
+    .run(limitMinutes, found.child.id, todayStr(), appName);
+  const existing = db.prepare('SELECT * FROM rules WHERE child_id = ? AND app_name = ?').get(found.child.id, appName);
+  if (existing) {
+    db.prepare("UPDATE rules SET limit_minutes = ?, updated_at = datetime('now') WHERE id = ?").run(limitMinutes, existing.id);
+  } else {
+    db.prepare(
+      'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, NULL, NULL, ?, ?, 0)',
+    ).run(uid(), found.child.id, appName, limitMinutes);
+  }
+  res.json({ ok: true, childId: found.child.id, appName, limitMinutes });
+});
+
 // ---------------------------------------------------------------- pairing
 // Server generates the code and stores ONLY its SHA-256 hash — never the
 // plain code. 10-minute expiry, 3 attempts, single-use (src/pairing/).

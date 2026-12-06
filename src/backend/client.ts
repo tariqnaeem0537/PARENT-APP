@@ -270,6 +270,12 @@ export async function removeAppFromToday(childId: string, appName: string): Prom
   return post(`/api/children/${childId}/usage/remove`, { appName });
 }
 
+export async function setAppLimit(childId: string, appName: string, limitMinutes: number): Promise<{ ok: boolean; limitMinutes: number }> {
+  // + / − in the Today list, in 5-minute steps. Sets the time allowed
+  // on that app (0 = no time allowed).
+  return post(`/api/children/${childId}/usage/limit`, { appName, limitMinutes });
+}
+
 // ---------------------------------------------------------------- usage
 export async function usageToday(childId: string, date?: string): Promise<{
   date: string; totalMinutes: number;
