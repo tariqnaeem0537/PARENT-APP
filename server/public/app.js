@@ -244,10 +244,12 @@ async function openChild(id) {
     const address = $('placeAddress').value.trim();
     if (!name) { showError('Give the place a name first.'); return; }
     if (!address) { showError('Type the street address.'); return; }
-    await api('/api/children/' + id + '/places', { method: 'POST', body: JSON.stringify({
-      name, address, radiusMetres: Number($('placeRadius').value) || 100,
-    }) });
-    await refreshAll(); await openChild(id);
+    try {
+      await api('/api/children/' + id + '/places', { method: 'POST', body: JSON.stringify({
+        name, address, radiusMetres: Number($('placeRadius').value) || 100,
+      }) });
+      await refreshAll(); await openChild(id);
+    } catch (err) { showError(err.message); }
   };
   $('childDetail').querySelectorAll('[data-del-place]').forEach((b) => {
     b.onclick = async () => {

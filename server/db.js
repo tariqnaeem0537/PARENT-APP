@@ -269,11 +269,40 @@ async function init() {
   sqlDb = fileData ? new SQL.Database(fileData) : new SQL.Database();
   sqlDb.exec('PRAGMA foreign_keys = ON');
   sqlDb.exec(SCHEMA);
-  // Migration for databases created before places became address-only:
-  // add the address column if it is missing, and clear any stored
-  // GPS coordinates for places (they are no longer used anywhere).
-  try { sqlDb.exec("ALTER TABLE places ADD COLUMN address TEXT NOT NULL DEFAULT ''"); } catch { /* already there */ }
-  try { sqlDb.exec('UPDATE places SET latitude = NULL, longitude = NULL'); } catch { /* older table keeps its columns */ }
+  // Migration for databases created before places became address-only.
+  // Old places tables required latitude/longitude (NOT NULL), so a new
+  // address-only insert failed with "NOT NULL constraint failed:
+  // places.latitude" and the dashboard silently did nothing. Rebuild
+  // the table when latitude is still NOT NULL, keeping every place's
+  // name and radius and dropping its stored coordinates.
+  try {
+    const cols = sqlDb.exec('PRAGMA table_info(places)')[0].values;
+    const latCol = cols.find((c) => c[1] === 'latitude');
+    const hasAddress = cols.some((c) => c[1] === 'address');
+    if (latCol && latCol[3] === 1) {
+      sqlDb.exec(`CREATE TABLE places_new (
+        id TEXT PRIMARY KEY,
+        child_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        address TEXT NOT NULL DEFAULT '',
+        latitude REAL,
+        longitude REAL,
+        radius_metres INTEGER NOT NULL DEFAULT 100
+      )`);
+      const addressExpr = hasAddress ? 'address' : "''";
+      sqlDb.exec(`INSERT INTO places_new (id, child_id, name, address, radius_metres)
+        SELECT id, child_id, name, ${addressExpr}, radius_metres FROM places`);
+      sqlDb.exec('DROP TABLE places');
+      sqlDb.exec('ALTER TABLE places_new RENAME TO places');
+    } else if (!hasAddress) {
+      sqlDb.exec("ALTER TABLE places ADD COLUMN address TEXT NOT NULL DEFAULT ''");
+    }
+    sqlDb.exec('UPDATE places SET latitude = NULL, longitude = NULL');
+  } catch (e) {
+    // Migration is best-effort; a failure here must not stop the server
+    // from starting. The error is logged so it is not silent.
+    console.error('Places migration did not run:', e.message);
+  }
   save();
   initialized = true;
 }
