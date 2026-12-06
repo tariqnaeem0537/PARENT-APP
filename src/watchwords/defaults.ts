@@ -1,4 +1,4 @@
-// Default watch-word library — Connected, Not Consumed
+// Default watch-word library — Beso
 // These are the AUTOMATIC DEFAULTS Shaun confirmed (2026-12-01).
 // A parent can add or subtract ANY word (including defaults) and
 // restore defaults per group. Words are matched in the supervised

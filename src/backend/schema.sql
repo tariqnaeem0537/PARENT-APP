@@ -1,4 +1,4 @@
--- Supabase schema — Connected, Not Consumed (outline, not deployed)
+-- Supabase schema — Beso (outline, not deployed)
 -- Run in the Supabase SQL editor when a project is created.
 -- IMPORTANT: enable Row Level Security on every table and add
 -- family-scoped policies before any real data is written.

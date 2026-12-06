@@ -1,4 +1,4 @@
-// Shared types — Connected, Not Consumed (native scaffold, v0.1.0)
+// Shared types — Beso (native scaffold, v0.1.0)
 // PRIVACY RULE (Shaun, confirmed 2026-12-01):
 // An alert notifies ONLY which key word was used and which child
 // (plus time and broad place). No message text, no sender/recipient,

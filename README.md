@@ -1,7 +1,7 @@
-# Connected, Not Consumed — Native App Scaffold
+# Beso — Native App Scaffold
 
 A parental-control app for children's phones and iPads (and Android), by Shaun McCredie.
-Same theme as the ebook *Connected, Not Consumed*.
+Same theme as the ebook *Connected, Not Consumed* — the app is Beso, from the makers of that book.
 
 > **Status: scaffold, not a working native app yet — but the local
 > backend + parent dashboard now work.**
@@ -171,4 +171,4 @@ silently.
 2. Subscription price (free trial? monthly / yearly?).
 3. Backend provider: Supabase vs Firebase.
 4. iOS first, or iOS + Android together?
-5. App name on the stores: "Connected, Not Consumed" or a shorter name?
+5. App name on the stores: **Beso** — decided 2026-12-06. (The ebook keeps the name *Connected, Not Consumed*.)

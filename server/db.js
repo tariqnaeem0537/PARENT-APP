@@ -1,4 +1,4 @@
-// db.js — SQLite database for the local Connected, Not Consumed backend.
+// db.js — SQLite database for the local Beso backend.
 //
 // Uses sql.js (SQLite compiled to WebAssembly, pure JavaScript — NO native
 // add-ons, NO node:sqlite, so it runs on Node 20 on an old Intel Mac

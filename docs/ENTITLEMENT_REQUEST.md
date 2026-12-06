@@ -20,9 +20,9 @@ requests, the App IDs, and `app.json` must all match exactly.
 
 ## Suggested request text (adapt per bundle ID)
 
-> **App name:** Connected, Not Consumed
+> **App name:** Beso
 > **Bundle ID:** [one of the four above]
-> **Use case:** Connected, Not Consumed is a parental-control app for
+> **Use case:** Beso is a parental-control app for
 > families. Parents use it to set screen-time limits and downtime for
 > their children's iPhones and iPads, block apps and web domains, and
 > receive safety alerts when a watch word is used in the supervised

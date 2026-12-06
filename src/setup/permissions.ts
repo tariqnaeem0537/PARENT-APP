@@ -42,7 +42,7 @@ export const IOS_PERMISSIONS: PermissionItem[] = [
     platform: 'ios',
     name: 'Screen Time authorisation (FamilyControls)',
     why: 'Lets the app set time limits and block apps / categories on the child’s iPhone or iPad.',
-    howTo: 'On the child’s device, with the parent present: open Connected, Not Consumed → Setup guide → “Turn on Screen Time” → approve with the parent’s Apple ID when asked. The app needs the Family Controls (Distribution) entitlement first — see docs/ENTITLEMENT_REQUEST.md.',
+    howTo: 'On the child’s device, with the parent present: open Beso → Setup guide → “Turn on Screen Time” → approve with the parent’s Apple ID when asked. The app needs the Family Controls (Distribution) entitlement first — see docs/ENTITLEMENT_REQUEST.md.',
     ifOff: 'No limits, no app blocking. Location and alerts in the supervised browser still work.',
   },
   {
@@ -50,7 +50,7 @@ export const IOS_PERMISSIONS: PermissionItem[] = [
     platform: 'ios',
     name: 'Location — Always',
     why: 'So the parent can see where the child is, and get arrival alerts for safe places like home and school.',
-    howTo: 'On the child’s device: Settings → Privacy & Security → Location Services → Connected, Not Consumed → “Always”. Say yes to background location when asked.',
+    howTo: 'On the child’s device: Settings → Privacy & Security → Location Services → Beso → “Always”. Say yes to background location when asked.',
     ifOff: 'No location on the map, no safe-place arrival alerts.',
   },
   {
@@ -58,7 +58,7 @@ export const IOS_PERMISSIONS: PermissionItem[] = [
     platform: 'ios',
     name: 'Notifications',
     why: 'So the child sees “time is nearly up” and bedtime warnings on their own phone.',
-    howTo: 'On the child’s device: Settings → Notifications → Connected, Not Consumed → Allow Notifications.',
+    howTo: 'On the child’s device: Settings → Notifications → Beso → Allow Notifications.',
     ifOff: 'The child gets no on-device warnings; limits still apply silently.',
   },
 ];
@@ -69,7 +69,7 @@ export const ANDROID_PERMISSIONS: PermissionItem[] = [
     platform: 'android',
     name: 'Usage access (UsageStatsManager)',
     why: 'Lets the app see how long each app has been used, so daily and per-app limits work.',
-    howTo: 'On the child’s device: Settings → Apps → Special app access → Usage access → Connected, Not Consumed → Allow. The app opens this Settings page for you — you still have to tap Allow yourself.',
+    howTo: 'On the child’s device: Settings → Apps → Special app access → Usage access → Beso → Allow. The app opens this Settings page for you — you still have to tap Allow yourself.',
     ifOff: 'No usage times, no per-app or daily limits.',
   },
   {
@@ -77,7 +77,7 @@ export const ANDROID_PERMISSIONS: PermissionItem[] = [
     platform: 'android',
     name: 'Accessibility service',
     why: 'Lets the app step in the moment a blocked app is opened, and bring the child back to the home screen.',
-    howTo: 'On the child’s device: Settings → Accessibility → Installed services / Downloaded apps → Connected, Not Consumed → turn it on and confirm. Google Play only allows this for blocking apps — it must never be used to read other apps.',
+    howTo: 'On the child’s device: Settings → Accessibility → Installed services / Downloaded apps → Beso → turn it on and confirm. Google Play only allows this for blocking apps — it must never be used to read other apps.',
     ifOff: 'Blocked apps are not stopped in real time; limits still apply when the app next checks.',
   },
   {
@@ -85,7 +85,7 @@ export const ANDROID_PERMISSIONS: PermissionItem[] = [
     platform: 'android',
     name: 'Display over other apps (overlay)',
     why: 'Lets the app show the “time is up” screen over a blocked app.',
-    howTo: 'On the child’s device: Settings → Apps → Special app access → Display over other apps → Connected, Not Consumed → Allow.',
+    howTo: 'On the child’s device: Settings → Apps → Special app access → Display over other apps → Beso → Allow.',
     ifOff: 'No “time is up” overlay; the child is sent back to the home screen instead.',
   },
   {
@@ -93,7 +93,7 @@ export const ANDROID_PERMISSIONS: PermissionItem[] = [
     platform: 'android',
     name: 'Location — Allow all the time',
     why: 'So the parent can see where the child is, and get arrival alerts for safe places.',
-    howTo: 'On the child’s device: Settings → Location → App permissions → Connected, Not Consumed → “Allow all the time”. Keep the foreground location service on.',
+    howTo: 'On the child’s device: Settings → Location → App permissions → Beso → “Allow all the time”. Keep the foreground location service on.',
     ifOff: 'No location on the map, no safe-place arrival alerts.',
   },
   {
@@ -101,7 +101,7 @@ export const ANDROID_PERMISSIONS: PermissionItem[] = [
     platform: 'android',
     name: 'Notifications',
     why: 'So the child sees “time is nearly up” and bedtime warnings on their own phone.',
-    howTo: 'On the child’s device: Settings → Notifications → Connected, Not Consumed → Allow.',
+    howTo: 'On the child’s device: Settings → Notifications → Beso → Allow.',
     ifOff: 'The child gets no on-device warnings; limits still apply silently.',
   },
 ];

@@ -37,7 +37,7 @@ export function SetupGuideScreen({
       <View>
         <Text>Step 1 — Install the app on their phone</Text>
         <Text>
-          Download Connected, Not Consumed from the App Store
+          Download Beso from the App Store
           {platform === 'ios' ? '' : ' / Google Play'} on {child.name}
           &apos;s {child.device}. Open it and tap “I&apos;m a child”.
         </Text>

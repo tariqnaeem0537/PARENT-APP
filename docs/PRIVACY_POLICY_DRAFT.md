@@ -8,16 +8,16 @@
 > App Store Connect, Play Console, and inside the app.
 
 **Last updated:** 1 December 2026 (draft)
-**App:** Connected, Not Consumed — parental-control app for children's
+**App:** Beso — parental-control app for children's
 phones, iPads and Android devices.
 **Publisher:** [Shaun McCredie / company name — to be confirmed]
 
 ## 1. What this app is for
 
-Connected, Not Consumed helps parents manage their children's screen
+Beso helps parents manage their children's screen
 time, see where their children are, and be notified when a safety word
 is used. It is designed for families, in the same spirit as the ebook
-*Connected, Not Consumed*.
+*Beso*.
 
 ## 2. What we collect
 

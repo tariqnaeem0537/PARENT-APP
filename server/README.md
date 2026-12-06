@@ -1,4 +1,4 @@
-# Local backend — Connected, Not Consumed
+# Local backend — Beso
 
 A real backend API + parent dashboard that runs on Shaun's Mac with **no
 cloud account and no credentials to create**. Express + SQLite

@@ -1,4 +1,4 @@
-// server.js — Connected, Not Consumed local backend (Express + SQLite).
+// server.js — Beso local backend (Express + SQLite).
 //
 // Runs on a Mac with no cloud account:
 //   cd server && npm install && npm start   ->  http://localhost:3000/
@@ -1047,7 +1047,7 @@ app.use((err, req, res, next) => {
 init().then(() => {
   seeded = seedIfEmpty();
   app.listen(PORT, HOST, () => {
-    console.log(`Connected, Not Consumed local backend running at http://${HOST}:${PORT}/`);
+    console.log(`Beso local backend running at http://${HOST}:${PORT}/`);
     console.log(`Dashboard: http://${HOST}:${PORT}/`);
     console.log(`Database: ${require('./db').DB_PATH}`);
     if (seeded) {

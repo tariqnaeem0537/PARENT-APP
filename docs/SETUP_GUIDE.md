@@ -1,4 +1,4 @@
-# Setup guide — Connected, Not Consumed
+# Setup guide — Beso
 
 **For parents. Do this with your child, holding their phone. About 10
 minutes. You will need their device charged, and your Apple ID /
@@ -12,7 +12,7 @@ noticing: most of these settings ask for the parent's approval to change.
 
 ## Step 1 — Install the app on your child's phone or iPad
 
-Download **Connected, Not Consumed** from the App Store (iPhone / iPad)
+Download **Beso** from the App Store (iPhone / iPad)
 or Google Play (Android) on your child's device. Open it and tap
 **"I'm a child"**.
 
@@ -42,18 +42,18 @@ are shown there, per device. In short:
 |---|---|---|
 | Apple Family Sharing — you as organiser / guardian | Apple only allows Screen Time controls for a child in your family group | Parent iPhone: Settings → Family → add the child. Under-13s get a child Apple ID you create. |
 | Screen Time authorisation (FamilyControls) | Lets the app set time limits and block apps / categories | On the child's device: Setup guide → "Turn on Screen Time" → approve with the parent's Apple ID. Needs Apple's Family Controls approval first. |
-| Location — Always | So you can see where they are, and get arrival alerts for home / school | Child's device: Settings → Privacy & Security → Location Services → Connected, Not Consumed → "Always". |
-| Notifications | So your child sees "time is nearly up" warnings on their own phone | Child's device: Settings → Notifications → Connected, Not Consumed → Allow Notifications. |
+| Location — Always | So you can see where they are, and get arrival alerts for home / school | Child's device: Settings → Privacy & Security → Location Services → Beso → "Always". |
+| Notifications | So your child sees "time is nearly up" warnings on their own phone | Child's device: Settings → Notifications → Beso → Allow Notifications. |
 
 ### Android
 
 | Permission | Why | How |
 |---|---|---|
-| Usage access | Lets the app see how long each app has been used, so limits work | Child's device: Settings → Apps → Special app access → Usage access → Connected, Not Consumed → Allow. |
-| Accessibility service | Lets the app step in the moment a blocked app is opened | Child's device: Settings → Accessibility → Installed services → Connected, Not Consumed → on. Only used to block apps — never to read other apps. |
+| Usage access | Lets the app see how long each app has been used, so limits work | Child's device: Settings → Apps → Special app access → Usage access → Beso → Allow. |
+| Accessibility service | Lets the app step in the moment a blocked app is opened | Child's device: Settings → Accessibility → Installed services → Beso → on. Only used to block apps — never to read other apps. |
 | Display over other apps | Lets the app show the "time is up" screen over a blocked app | Child's device: Settings → Apps → Special app access → Display over other apps → Allow. |
-| Location — Allow all the time | So you can see where they are, and get arrival alerts | Child's device: Settings → Location → App permissions → Connected, Not Consumed → "Allow all the time". |
-| Notifications | So your child sees "time is nearly up" warnings | Child's device: Settings → Notifications → Connected, Not Consumed → Allow. |
+| Location — Allow all the time | So you can see where they are, and get arrival alerts | Child's device: Settings → Location → App permissions → Beso → "Allow all the time". |
+| Notifications | So your child sees "time is nearly up" warnings | Child's device: Settings → Notifications → Beso → Allow. |
 
 If a permission stays off, the guide tells you what still works — for
 example, without Location the map and safe-place alerts do not work,

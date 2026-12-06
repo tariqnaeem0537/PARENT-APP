@@ -1,4 +1,4 @@
-# Apple & Android Launch Plan — Connected, Not Consumed
+# Apple & Android Launch Plan — Beso
 
 > **General information, not legal advice.** App store rules and prices
 > change. Re-check Apple's and Google's own pages at each step, and get a
@@ -13,7 +13,7 @@
 | Price | Free trial + subscription vs one-off | Subscription (free trial, then monthly/yearly) — it pays for the sync server. **Price to be confirmed by Shaun — nothing is set in this repo.** |
 | Backend | Supabase vs Firebase | Supabase (see `src/backend/README.md`). |
 | Launch order | iOS first, then Android | iOS first — the Family Controls entitlement is the long pole. Start Android in parallel once iOS is in TestFlight. |
-| Store name | "Connected, Not Consumed" or shorter | "Connected, Not Consumed". |
+| Store name | "Beso" | "Beso" — decided 2026-12-06. |
 
 ## 1. Apple — App Store
 
@@ -138,13 +138,13 @@ You are not first to parental controls. You are first to *this* version of it: l
 | **Canopy** | Blocking explicit content without reading messages | Android, iOS, desktop | From $8.33/mo billed annually | Filters explicit text/images before they load, including inside AI chatbots. Closest to yours on privacy, but no screen-time / location / watch-word library. |
 | **AirDroid Parental Control** | Live context on Android | Child: Android (+ basic iOS); parent: Android, iOS, web | $59.99/yr, up to 10 devices | Live screen mirroring, remote camera, one-way audio. Watching the moment, not alerts. |
 
-### Where Connected, Not Consumed wins — use this in the listing
+### Where Beso wins — use this in the listing
 
 1. **Notification-only, by design.** Bark scans messages to alert you; Qustodio shows the full activity timeline. Yours is word + child + time (+ broad place), *never* the message, never the sender, and the alert is a prompt to talk. That is a privacy selling point, not a missing feature — especially under Australia's draft Children's Online Privacy Code (parental consent under 15, privacy-by-default, data minimisation, notify the child they are being monitored).
 2. **Default words the parent controls.** A 43-word tiered default library (grooming, self-harm, eating & body image, mood, bullying, scams), add or subtract *any* word, restore defaults per group. Competitors use AI categories, not a parent-editable word list.
 3. **Accessibility built in.** Spoken alerts for blind/low-vision parents, buzz + flash for deaf/hard-of-hearing parents. Not a headline feature in any competitor above.
 4. **20 languages, Arabic RTL.** Most competitors are English-first.
-5. **Australian, tied to the book.** *Connected, Not Consumed* as the brand, Australian help routes (eSafety, Kids Helpline 1800 55 1800), AUD pricing. The big apps are US-first.
+5. **Australian, tied to the book.** Beso, from the makers of *Connected, Not Consumed*, Australian help routes (eSafety, Kids Helpline 1800 55 1800), AUD pricing. The big apps are US-first.
 
 ### Honest gaps vs competitors (do not hide these)
 

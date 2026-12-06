@@ -1,4 +1,4 @@
-# Native Build Plan — Connected, Not Consumed
+# Native Build Plan — Beso
 
 **Status: scaffold (0.1.0).** Screens, data model, watch-word library, backend
 design, pairing flow and setup guide are in this repo. The native device
@@ -166,7 +166,7 @@ See `src/backend/README.md` and `src/backend/schema.sql`.
 | 2 | Subscription price | Free trial + monthly / yearly; or one-off | Propose: 7-day free trial, then ~A$9.99/month or ~A$79/year — **to be confirmed by Shaun, not set here** |
 | 3 | Backend provider | Supabase vs Firebase | Supabase (open, Postgres, Realtime) |
 | 4 | Launch order | iOS first, then Android — or both together | iOS first (harder entitlement), Android in parallel once iOS is in TestFlight |
-| 5 | Store name | "Connected, Not Consumed" or a shorter app name | "Connected, Not Consumed" |
+| 5 | Store name | "Beso" | "Beso" — decided 2026-12-06 |
 | 6 | Free vs paid tier | Free (1 child, basic limits) + paid (unlimited, alerts, location) | To be confirmed by Shaun |
 
 ## File map

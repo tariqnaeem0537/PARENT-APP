@@ -1,4 +1,4 @@
-// client.ts — API client for the local Connected, Not Consumed backend.
+// client.ts — API client for the local Beso backend.
 // The mobile app talks to the same REST API as the parent dashboard
 // (server/), so parent and dashboard always see the same data.
 //
