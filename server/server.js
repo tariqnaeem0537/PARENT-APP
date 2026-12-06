@@ -522,6 +522,28 @@ app.post('/api/watch-words/restore-defaults', requireParent, (req, res) => {
   res.json({ ok: true, restored });
 });
 
+// ---------------------------------------------------------------- geocode
+// Address lookup for safe places (Shaun, 2026-12-06): a parent types an
+// address, this turns it into latitude/longitude via OpenStreetMap's
+// free Nominatim service (no API key, no account). The dashboard then
+// saves the place with those coordinates. Nominatim's usage policy
+// asks for a identifying User-Agent, which is sent below.
+app.get('/api/geocode', requireParent, async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return sendErr(res, 400, 'Type an address to look up.');
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`;
+    const r = await fetch(url, { headers: { 'User-Agent': 'ConnectedNotConsumed/0.1 (parent dashboard; contact: parent)' } });
+    if (!r.ok) return sendErr(res, 502, 'The address lookup service did not answer. Try the coordinates instead.');
+    const results = await r.json();
+    if (!results.length) return sendErr(res, 404, 'No place found for that address. Check the spelling, or add a suburb and state.');
+    const top = results[0];
+    res.json({ displayName: top.display_name, latitude: Number(top.lat), longitude: Number(top.lon) });
+  } catch (e) {
+    return sendErr(res, 502, 'The address lookup failed. Check your internet connection, or enter coordinates instead.');
+  }
+});
+
 // ---------------------------------------------------------------- places
 app.get('/api/children/:id/places', requireParent, (req, res) => {
   const found = childInFamily(req, req.params.id);
@@ -551,6 +573,20 @@ app.delete('/api/places/:id', requireParent, (req, res) => {
   if (!row || !childInFamily(req, row.child_id)) return sendErr(res, 404, 'Place not found.');
   db.prepare('DELETE FROM places WHERE id = ?').run(req.params.id);
   res.json({ ok: true });
+});
+
+// The child's phone can SEE its safe places, but cannot add, change or
+// delete them: there is no write endpoint that accepts a child device
+// token — POST and DELETE above both require a parent token.
+app.get('/api/child/places', (req, res) => {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const device = childFromDeviceToken(token);
+  if (!device) return sendErr(res, 401, 'A paired child device token is required.');
+  const rows = db.prepare('SELECT * FROM places WHERE child_id = ?').all(device.child_id);
+  res.json(rows.map((r) => ({
+    id: r.id, childId: r.child_id, name: r.name,
+    latitude: r.latitude, longitude: r.longitude, radiusMetres: r.radius_metres,
+  })));
 });
 
 // ---------------------------------------------------------------- locations

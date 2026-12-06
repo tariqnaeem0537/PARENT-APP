@@ -176,13 +176,15 @@ async function openChild(id) {
       <h4>Location &amp; safe places <button id="addPlaceBtn" class="secondary" title="Add a safe place" style="padding:.2rem .6rem">+</button></h4>
       <div id="addPlaceForm" class="inline-form" hidden>
         <input id="placeName" placeholder="Place name, e.g. Home" style="width:160px">
+        <input id="placeAddress" placeholder="Address, e.g. 12 Smith St, Melbourne" style="flex:1;min-width:220px">
+        <button id="lookupAddress" class="secondary" type="button">Look up address</button>
         <input id="placeLat" type="number" step="any" placeholder="Latitude" style="width:120px">
         <input id="placeLng" type="number" step="any" placeholder="Longitude" style="width:120px">
         <input id="placeRadius" type="number" min="10" placeholder="Radius (m)" value="100" style="width:110px">
         <button id="savePlace">Add place</button>
         ${detail.latestLocation ? `<button id="useLastSeen" class="secondary" type="button">Use ${esc(detail.name)}'s last seen location</button>` : ''}
       </div>
-      <p class="hint">To find coordinates: in Google Maps, right-click a place and copy the latitude and longitude it shows.</p>
+      <p class="hint">Type an address and tap “Look up address” — it fills in the coordinates for you. Or enter the coordinates directly: in Google Maps, right-click a place and copy them. ${esc(detail.name)} can see these places in their app, but cannot add, change or delete them — only a parent can.</p>
       <p>${detail.latestLocation ? `Last seen: ${detail.latestLocation.latitude.toFixed(4)}, ${detail.latestLocation.longitude.toFixed(4)} at ${new Date(detail.latestLocation.recordedAt).toLocaleString()}` : 'No location yet.'}</p>
       ${places.map((p) => `<div class="row"><span>${esc(p.name)}</span><span class="muted">${p.latitude}, ${p.longitude} · ${p.radiusMetres}m <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
       <p><button class="danger" id="removeChild">Remove this child</button></p>
@@ -235,6 +237,23 @@ async function openChild(id) {
     };
   });
   $('addPlaceBtn').onclick = () => { $('addPlaceForm').hidden = !$('addPlaceForm').hidden; $('placeName').focus(); };
+  $('lookupAddress').onclick = async () => {
+    const q = $('placeAddress').value.trim();
+    if (!q) { showError('Type an address first.'); return; }
+    showError('');
+    $('lookupAddress').disabled = true;
+    $('lookupAddress').textContent = 'Looking up…';
+    try {
+      const found = await api('/api/geocode?q=' + encodeURIComponent(q));
+      $('placeLat').value = found.latitude;
+      $('placeLng').value = found.longitude;
+      $('placeAddress').value = found.displayName;
+      if (!$('placeName').value.trim()) $('placeName').value = found.displayName.split(',')[0];
+    } catch (err) { showError(err.message); } finally {
+      $('lookupAddress').disabled = false;
+      $('lookupAddress').textContent = 'Look up address';
+    }
+  };
   const useLastSeen = $('useLastSeen');
   if (useLastSeen) {
     useLastSeen.onclick = () => {

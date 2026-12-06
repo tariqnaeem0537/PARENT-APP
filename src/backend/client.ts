@@ -229,6 +229,13 @@ export async function deletePlace(id: string): Promise<{ ok: boolean }> {
   return del(`/api/places/${id}`);
 }
 
+/** Child side: see my safe places. Read-only — there is no child
+ *  endpoint that can add, change or delete a place; only a parent
+ *  token can call addPlace / deletePlace above. */
+export async function fetchMyPlaces(): Promise<PlaceRow[]> {
+  return get('/api/child/places');
+}
+
 export async function reportLocation(childId: string, latitude: number, longitude: number): Promise<{ ok: boolean }> {
   // Called with the child's device token (issued at pairing) or a parent token.
   return post(`/api/children/${childId}/locations`, { latitude, longitude });
