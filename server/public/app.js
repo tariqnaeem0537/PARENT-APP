@@ -173,9 +173,18 @@ async function openChild(id) {
         <p class="hint">Demo only: tapping “Got it” here marks the message Read, as the child tapping it on their phone would. On a real phone the child sees this full-screen in the app, or as a notification if they are in another app.</p>
       </div>` : ''}
       ${messages.map((m) => `<div class="row"><span>“${esc(m.text)}”</span><span><span class="pill ${m.status === 'read' ? 'green' : m.status === 'delivered' ? 'amber' : 'grey'}">${m.status === 'read' ? 'Read' : m.status === 'delivered' ? 'Delivered' : 'Sent'}</span> <span class="muted">${new Date(m.readAt || m.deliveredAt || m.createdAt).toLocaleString()}</span></span></div>`).join('') || '<p class="muted">No messages sent yet.</p>'}
-      <h4>Location &amp; safe places</h4>
+      <h4>Location &amp; safe places <button id="addPlaceBtn" class="secondary" title="Add a safe place" style="padding:.2rem .6rem">+</button></h4>
+      <div id="addPlaceForm" class="inline-form" hidden>
+        <input id="placeName" placeholder="Place name, e.g. Home" style="width:160px">
+        <input id="placeLat" type="number" step="any" placeholder="Latitude" style="width:120px">
+        <input id="placeLng" type="number" step="any" placeholder="Longitude" style="width:120px">
+        <input id="placeRadius" type="number" min="10" placeholder="Radius (m)" value="100" style="width:110px">
+        <button id="savePlace">Add place</button>
+        ${detail.latestLocation ? `<button id="useLastSeen" class="secondary" type="button">Use ${esc(detail.name)}'s last seen location</button>` : ''}
+      </div>
+      <p class="hint">To find coordinates: in Google Maps, right-click a place and copy the latitude and longitude it shows.</p>
       <p>${detail.latestLocation ? `Last seen: ${detail.latestLocation.latitude.toFixed(4)}, ${detail.latestLocation.longitude.toFixed(4)} at ${new Date(detail.latestLocation.recordedAt).toLocaleString()}` : 'No location yet.'}</p>
-      ${places.map((p) => `<div class="row"><span>${esc(p.name)}</span><span class="muted">${p.latitude}, ${p.longitude} · ${p.radiusMetres}m</span></div>`).join('')}
+      ${places.map((p) => `<div class="row"><span>${esc(p.name)}</span><span class="muted">${p.latitude}, ${p.longitude} · ${p.radiusMetres}m <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
       <p><button class="danger" id="removeChild">Remove this child</button></p>
     </div>`;
   $('internetToggle').onchange = async (e) => {
@@ -222,6 +231,33 @@ async function openChild(id) {
   $('childDetail').querySelectorAll('[data-got-it]').forEach((b) => {
     b.onclick = async () => {
       await api('/api/children/' + id + '/messages/' + b.dataset.gotIt + '/read', { method: 'POST' });
+      await refreshAll(); await openChild(id);
+    };
+  });
+  $('addPlaceBtn').onclick = () => { $('addPlaceForm').hidden = !$('addPlaceForm').hidden; $('placeName').focus(); };
+  const useLastSeen = $('useLastSeen');
+  if (useLastSeen) {
+    useLastSeen.onclick = () => {
+      $('placeLat').value = detail.latestLocation.latitude;
+      $('placeLng').value = detail.latestLocation.longitude;
+      $('placeName').focus();
+    };
+  }
+  $('savePlace').onclick = async () => {
+    const name = $('placeName').value.trim();
+    const latitude = Number($('placeLat').value);
+    const longitude = Number($('placeLng').value);
+    if (!name) { showError('Give the place a name first.'); return; }
+    if (!latitude || !longitude) { showError('Add a latitude and longitude — see the Google Maps hint above.'); return; }
+    await api('/api/children/' + id + '/places', { method: 'POST', body: JSON.stringify({
+      name, latitude, longitude, radiusMetres: Number($('placeRadius').value) || 100,
+    }) });
+    await refreshAll(); await openChild(id);
+  };
+  $('childDetail').querySelectorAll('[data-del-place]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Remove this safe place?')) return;
+      await api('/api/places/' + b.dataset.delPlace, { method: 'DELETE' });
       await refreshAll(); await openChild(id);
     };
   });
