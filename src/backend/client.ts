@@ -97,6 +97,7 @@ export async function listChildren(): Promise<ChildRow[]> {
 export interface ChildDetail extends ChildRow {
   usageToday: { appName: string; category: string; minutesToday: number; limitMinutes: number | null; lastUsed: string }[];
   totalMinutesToday: number;
+  latestArrival: { placeName: string; placeAddress: string; arrivedAt: string } | null;
   unacknowledgedAlerts: number;
 }
 
@@ -237,7 +238,26 @@ export async function fetchMyPlaces(): Promise<PlaceRow[]> {
 
 export async function reportLocation(childId: string, latitude: number, longitude: number): Promise<{ ok: boolean }> {
   // Called with the child's device token (issued at pairing) or a parent token.
+  // The server checks the position against the child's safe places in
+  // the background and records an arrival if the child has just got
+  // to one — the parent is notified, and no coordinates are shown.
   return post(`/api/children/${childId}/locations`, { latitude, longitude });
+}
+
+// ---------------------------------------------------------------- arrivals
+// When a child gets to any nominated safe place, the parent is notified.
+export interface Arrival {
+  id: string;
+  childId: string;
+  childName: string;
+  placeId: string;
+  placeName: string;
+  placeAddress: string;
+  arrivedAt: string;
+}
+
+export async function listArrivals(childId?: string): Promise<Arrival[]> {
+  return get(childId ? `/api/arrivals?childId=${childId}` : '/api/arrivals');
 }
 
 export async function latestLocation(childId: string): Promise<{ latitude: number; longitude: number; recordedAt: string } | null> {

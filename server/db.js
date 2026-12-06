@@ -177,6 +177,22 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE INDEX IF NOT EXISTS idx_messages_child ON messages(child_id, created_at);
 
+-- ARRIVALS: when a child arrives at a safe place, the parent is
+-- notified (Shaun, 2026-12-06). Coordinates are used ONLY in the
+-- background to work this out — they are never shown on any screen.
+-- A place's coordinates are looked up once, on the server, when the
+-- parent saves the address; the parent and the child only ever see
+-- the street address. One arrival is recorded per child per place
+-- per hour, so a child staying at school does not spam the parent.
+CREATE TABLE IF NOT EXISTS arrivals (
+  id TEXT PRIMARY KEY,
+  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+  place_id TEXT NOT NULL REFERENCES places(id) ON DELETE CASCADE,
+  arrived_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_arrivals_child ON arrivals(child_id, arrived_at);
+
 CREATE INDEX IF NOT EXISTS idx_children_family ON children(family_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_child ON alerts(child_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_locations_child ON locations(child_id, recorded_at);

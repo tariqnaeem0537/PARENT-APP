@@ -124,18 +124,20 @@ function seedIfEmpty() {
     ).run(uid(), childId, date, app, category, minutes, limit, nowIso());
   }
 
-  // Demo safe places are street addresses only — no coordinates.
+  // Demo safe places are street addresses only on screen — their
+  // coordinates are stored in the background only, so arrival alerts
+  // can work in the demo. They are never shown anywhere.
   const places = [
-    [miaId, 'Home', '12 Smith Street, Melbourne VIC 3000', 100],
-    [miaId, 'School', '45 Collins Street, Melbourne VIC 3000', 150],
-    [miaId, 'Soccer', '8 Swan Street, Richmond VIC 3121', 150],
-    [jackId, 'Home', '12 Smith Street, Melbourne VIC 3000', 100],
-    [jackId, 'School', '45 Collins Street, Melbourne VIC 3000', 150],
-    [jackId, "Grandma's", '22 High Street, Kew VIC 3101', 100],
+    [miaId, 'Home', '12 Smith Street, Melbourne VIC 3000', -37.8136, 144.9631, 100],
+    [miaId, 'School', '45 Collins Street, Melbourne VIC 3000', -37.8000, 144.9700, 150],
+    [miaId, 'Soccer', '8 Swan Street, Richmond VIC 3121', -37.8200, 144.9500, 150],
+    [jackId, 'Home', '12 Smith Street, Melbourne VIC 3000', -37.8136, 144.9631, 100],
+    [jackId, 'School', '45 Collins Street, Melbourne VIC 3000', -37.8000, 144.9700, 150],
+    [jackId, "Grandma's", '22 High Street, Kew VIC 3101', -37.8100, 144.9750, 100],
   ];
-  for (const [childId, name, address, radius] of places) {
-    db.prepare('INSERT INTO places (id, child_id, name, address, radius_metres) VALUES (?, ?, ?, ?, ?)')
-      .run(uid(), childId, name, address, radius);
+  for (const [childId, name, address, lat, lon, radius] of places) {
+    db.prepare('INSERT INTO places (id, child_id, name, address, latitude, longitude, radius_metres) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(uid(), childId, name, address, lat, lon, radius);
   }
 
   const loc = db.prepare('INSERT INTO locations (id, child_id, latitude, longitude, recorded_at) VALUES (?, ?, ?, ?, ?)');

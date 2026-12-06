@@ -217,6 +217,11 @@ app.get('/api/children/:id', requireParent, (req, res) => {
     'SELECT * FROM usage_daily WHERE child_id = ? AND date = ? ORDER BY minutes_today DESC',
   ).all(child.id, todayStr());
   const totalToday = usageRows.reduce((s, u) => s + u.minutes_today, 0);
+  const latestArrival = db.prepare(
+    `SELECT a.*, p.name AS place_name, p.address AS place_address
+     FROM arrivals a JOIN places p ON p.id = a.place_id
+     WHERE a.child_id = ? ORDER BY a.arrived_at DESC LIMIT 1`,
+  ).get(child.id);
   const unack = db.prepare(
     "SELECT COUNT(*) AS n FROM alerts WHERE child_id = ? AND acknowledged = 0",
   ).get(child.id).n;
@@ -227,6 +232,9 @@ app.get('/api/children/:id', requireParent, (req, res) => {
       limitMinutes: u.limit_minutes, lastUsed: u.last_used,
     })),
     totalMinutesToday: totalToday,
+    latestArrival: latestArrival
+      ? { placeName: latestArrival.place_name, placeAddress: latestArrival.place_address, arrivedAt: latestArrival.arrived_at }
+      : null,
     unacknowledgedAlerts: unack,
   });
 });
@@ -541,6 +549,17 @@ app.post('/api/children/:id/places', requireParent, (req, res) => {
   const id = uid();
   db.prepare('INSERT INTO places (id, child_id, name, address, radius_metres) VALUES (?, ?, ?, ?, ?)')
     .run(id, found.child.id, name, String(address).trim(), radiusMetres || 100);
+  // Look the coordinates up in the background, so arrival alerts can
+  // work later. They are stored only in the database, never returned
+  // by any places endpoint and never shown on any screen. If the
+  // lookup fails, the place still saves as an address — it just
+  // cannot trigger an arrival alert until it is re-saved.
+  geocodeAddress(String(address).trim()).then((coords) => {
+    if (coords) {
+      db.prepare('UPDATE places SET latitude = ?, longitude = ? WHERE id = ?')
+        .run(coords.latitude, coords.longitude, id);
+    }
+  }).catch(() => { /* address-only place; no arrival alerts for it */ });
   res.status(201).json({ id, childId: found.child.id, name, address: String(address).trim(), radiusMetres: radiusMetres || 100 });
 });
 
@@ -565,6 +584,103 @@ app.get('/api/child/places', (req, res) => {
   })));
 });
 
+// ---------------------------------------------------------------- arrivals
+// When Mia gets to school, the parent is notified (Shaun, 2026-12-06).
+// How it works, kept simple: the child's phone reports its position
+// in the background; the server checks it against the safe places'
+// coordinates (looked up once when the parent saved the address, and
+// never shown anywhere). If the child is inside a place's radius and
+// has not already been recorded there in the last hour, an arrival is
+// recorded and the parent sees it on the dashboard. No coordinates
+// are ever returned to a screen — only the place name, its street
+// address, and the time.
+async function geocodeAddress(address) {
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(address)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const r = await fetch(url, {
+      headers: { 'User-Agent': 'ConnectedNotConsumed/0.1 (parent dashboard)' },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const results = await r.json();
+    if (!results.length) return null;
+    return { latitude: Number(results[0].lat), longitude: Number(results[0].lon) };
+  } catch { return null; }
+}
+
+function distanceMetres(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function rowToArrival(r) {
+  return {
+    id: r.id, childId: r.child_id, childName: r.child_name,
+    placeId: r.place_id, placeName: r.place_name, placeAddress: r.place_address,
+    arrivedAt: r.arrived_at,
+  };
+}
+
+function checkArrival(childId, latitude, longitude) {
+  const places = db.prepare(
+    'SELECT * FROM places WHERE child_id = ? AND latitude IS NOT NULL AND longitude IS NOT NULL',
+  ).all(childId);
+  for (const p of places) {
+    if (distanceMetres(latitude, longitude, p.latitude, p.longitude) > (p.radius_metres || 100)) continue;
+    const recent = db.prepare(
+      "SELECT id FROM arrivals WHERE child_id = ? AND place_id = ? AND arrived_at >= datetime('now', '-1 hour')",
+    ).get(childId, p.id);
+    if (recent) return null; // Already recorded here in the last hour — no spam.
+    const id = uid();
+    db.prepare('INSERT INTO arrivals (id, child_id, place_id) VALUES (?, ?, ?)').run(id, childId, p.id);
+    const row = db.prepare(
+      `SELECT a.*, c.name AS child_name, p.name AS place_name, p.address AS place_address
+       FROM arrivals a JOIN children c ON c.id = a.child_id
+       JOIN places p ON p.id = a.place_id WHERE a.id = ?`,
+    ).get(id);
+    return rowToArrival(row);
+  }
+  return null;
+}
+
+app.get('/api/arrivals', requireParent, (req, res) => {
+  const family = familyFor(req);
+  if (!family) return res.json([]);
+  const { childId } = req.query;
+  let sql = `SELECT a.*, c.name AS child_name, p.name AS place_name, p.address AS place_address
+             FROM arrivals a JOIN children c ON c.id = a.child_id
+             JOIN places p ON p.id = a.place_id
+             WHERE c.family_id = ?`;
+  const vals = [family.id];
+  if (childId) { sql += ' AND a.child_id = ?'; vals.push(childId); }
+  sql += ' ORDER BY a.arrived_at DESC LIMIT 50';
+  res.json(db.prepare(sql).all(...vals).map(rowToArrival));
+});
+
+// Test button on the dashboard (labelled as a test): record an arrival
+// for a place without needing the child's phone to report a position.
+app.post('/api/children/:id/places/:pid/test-arrival', requireParent, (req, res) => {
+  const found = childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const place = db.prepare('SELECT * FROM places WHERE id = ? AND child_id = ?').get(req.params.pid, found.child.id);
+  if (!place) return sendErr(res, 404, 'Place not found.');
+  const id = uid();
+  db.prepare('INSERT INTO arrivals (id, child_id, place_id) VALUES (?, ?, ?)').run(id, found.child.id, place.id);
+  const row = db.prepare(
+    `SELECT a.*, c.name AS child_name, p.name AS place_name, p.address AS place_address
+     FROM arrivals a JOIN children c ON c.id = a.child_id
+     JOIN places p ON p.id = a.place_id WHERE a.id = ?`,
+  ).get(id);
+  res.status(201).json(rowToArrival(row));
+});
+
 // ---------------------------------------------------------------- locations
 app.post('/api/children/:id/locations', (req, res) => {
   // Parent token, or the child's own device token.
@@ -587,7 +703,8 @@ app.post('/api/children/:id/locations', (req, res) => {
   const id = uid();
   db.prepare('INSERT INTO locations (id, child_id, latitude, longitude, recorded_at) VALUES (?, ?, ?, ?, ?)')
     .run(id, childId, latitude, longitude, nowIso());
-  res.status(201).json({ id, childId, latitude, longitude, recordedAt: nowIso() });
+  const arrival = checkArrival(childId, latitude, longitude);
+  res.status(201).json({ id, childId, latitude, longitude, recordedAt: nowIso(), arrival });
 });
 
 app.get('/api/children/:id/location/latest', requireParent, (req, res) => {

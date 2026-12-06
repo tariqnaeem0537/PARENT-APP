@@ -6,6 +6,7 @@ let token = localStorage.getItem('cnc_token') || '';
 let family = null;
 let children = [];
 let alerts = [];
+let arrivals = [];
 let words = [];
 let signupMode = false;
 let selectedChildId = null;
@@ -93,9 +94,11 @@ async function refreshAll() {
     $('familyLine').textContent = family ? `Family: ${family.name}` : '';
     children = await api('/api/children');
     alerts = await api('/api/alerts');
+    arrivals = await api('/api/arrivals');
     words = await api('/api/watch-words');
     renderChildren();
     renderAlerts();
+    renderArrivals();
     renderWords();
     renderPairing();
     const unack = alerts.filter((a) => !a.acknowledged).length;
@@ -121,6 +124,7 @@ function renderChildren() {
       <p class="muted">${c.age} · ${esc(c.device)} · ${c.dailyLimitMinutes} min/day</p>
       <p>Internet browsing: <strong>${c.internetOn ? 'On' : 'Blocked'}</strong></p>
       <p class="muted">Downtime ${esc(c.downtimeStart)}–${esc(c.downtimeEnd)}</p>
+      ${(() => { const a = arrivals.filter((x) => x.childId === c.id)[0]; return a ? `<p><span class="pill green">Arrived</span> ${esc(a.placeName)} · ${new Date(a.arrivedAt).toLocaleString()}</p>` : ''; })()}
       <button data-open="${c.id}">Open ${esc(c.name)}</button>
       <button data-message="${c.id}" class="secondary">Message ${esc(c.name)}</button>
     </div>`).join('');
@@ -137,6 +141,7 @@ async function openChild(id) {
   const rules = await api('/api/children/' + id + '/rules');
   const week = await api('/api/children/' + id + '/usage/week');
   const messages = await api('/api/children/' + id + '/messages');
+  const childArrivals = await api('/api/arrivals?childId=' + id);
   const unread = messages.filter((m) => m.status !== 'read');
   $('childDetail').innerHTML = `
     <div class="card">
@@ -182,7 +187,9 @@ async function openChild(id) {
         <button id="savePlace">Add place</button>
       </div>
       <p class="hint">Safe places are street addresses only — no map coordinates. Type an address and tap “Look up address” to check it on Google Maps. ${esc(detail.name)} can see these places in their app, but cannot add, change or delete them — only a parent can.</p>
-      ${places.map((p) => `<div class="row"><span>${esc(p.name)}<br><span class="muted">${esc(p.address || '')}</span></span><span class="muted">${p.radiusMetres}m <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
+      ${detail.latestArrival ? `<p><span class="pill green">Arrived</span> ${esc(detail.latestArrival.placeName)} · ${esc(detail.latestArrival.placeAddress)} · ${new Date(detail.latestArrival.arrivedAt).toLocaleString()}</p>` : ''}
+      ${childArrivals.map((a) => `<div class="row"><span><span class="pill green">Arrived</span> ${esc(a.placeName)}</span><span class="muted">${esc(a.placeAddress)} · ${new Date(a.arrivedAt).toLocaleString()}</span></div>`).join('') || '<p class="muted">No arrivals yet — when ' + esc(detail.name) + ' gets to a safe place, you will be notified here.</p>'}
+      ${places.map((p) => `<div class="row"><span>${esc(p.name)}<br><span class="muted">${esc(p.address || '')}</span></span><span class="muted">${p.radiusMetres}m <button data-test-arrival="${p.id}" class="secondary">Test arrival</button> <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
       <p><button class="danger" id="removeChild">Remove this child</button></p>
     </div>`;
   $('internetToggle').onchange = async (e) => {
@@ -251,6 +258,14 @@ async function openChild(id) {
       await refreshAll(); await openChild(id);
     } catch (err) { showError(err.message); }
   };
+  $('childDetail').querySelectorAll('[data-test-arrival]').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api('/api/children/' + id + '/places/' + b.dataset.testArrival + '/test-arrival', { method: 'POST' });
+        await refreshAll(); await openChild(id);
+      } catch (err) { showError(err.message); }
+    };
+  });
   $('childDetail').querySelectorAll('[data-del-place]').forEach((b) => {
     b.onclick = async () => {
       if (!confirm('Remove this safe place?')) return;
@@ -278,6 +293,19 @@ $('addChildForm').onsubmit = async (e) => {
     await refreshAll();
   } catch (err) { showError(err.message); }
 };
+
+// --- arrivals ---
+function renderArrivals() {
+  const list = $('arrivalsList');
+  if (!list) return;
+  if (!arrivals.length) { list.innerHTML = '<p class="muted">No arrivals yet.</p>'; return; }
+  list.innerHTML = arrivals.map((a) => `
+    <div class="card">
+      <span class="pill green">Arrived</span>
+      <strong> ${esc(a.childName)} arrived at ${esc(a.placeName)}</strong>
+      <p class="muted">${esc(a.placeAddress)} · ${new Date(a.arrivedAt).toLocaleString()}</p>
+    </div>`).join('');
+}
 
 // --- alerts ---
 function childName(id) {
