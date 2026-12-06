@@ -1,0 +1,304 @@
+// app.js — parent dashboard. Talks to the real local API only; no fake data.
+// Token is kept in localStorage (local demo dashboard). The mobile app
+// uses SecureStore instead — see src/backend/client.ts.
+const API = '';
+let token = localStorage.getItem('cnc_token') || '';
+let family = null;
+let children = [];
+let alerts = [];
+let words = [];
+let signupMode = false;
+let selectedChildId = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function showError(msg) {
+  const el = $('error');
+  el.hidden = !msg;
+  el.textContent = msg || '';
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function setLoggedIn(on) {
+  $('authCard').hidden = on;
+  $('app').hidden = !on;
+  $('logoutBtn').hidden = !on;
+}
+
+// --- auth ---
+$('toggleAuth').onclick = () => {
+  signupMode = !signupMode;
+  $('authSubmit').textContent = signupMode ? 'Sign up' : 'Sign in';
+  $('toggleAuth').textContent = signupMode ? 'Already have an account? Sign in' : 'New parent? Sign up instead';
+  $('familyNameRow').hidden = !signupMode;
+};
+$('demoBtn').onclick = async () => {
+  $('email').value = 'demo@connectednotconsumed.app';
+  $('password').value = 'demo1234';
+  $('authForm').requestSubmit();
+};
+$('authForm').onsubmit = async (e) => {
+  e.preventDefault();
+  showError('');
+  try {
+    const body = { email: $('email').value.trim(), password: $('password').value };
+    if (signupMode) body.familyName = $('familyName').value.trim() || 'My family';
+    const data = await api(signupMode ? '/api/auth/signup' : '/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
+    token = data.token;
+    localStorage.setItem('cnc_token', token);
+    family = data.family;
+    setLoggedIn(true);
+    await refreshAll();
+  } catch (err) {
+    showError(err.message);
+    // A stale token (e.g. from an old database) must not leave the
+    // dashboard showing with no sign-in form. Send the user back to login.
+    if (/not signed in|unauthori[sz]ed|401/i.test(err.message)) {
+      token = ''; localStorage.removeItem('cnc_token');
+      setLoggedIn(false);
+    }
+  }
+};
+$('logoutBtn').onclick = async () => {
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* already out */ }
+  token = ''; localStorage.removeItem('cnc_token');
+  setLoggedIn(false);
+};
+
+// --- tabs ---
+document.querySelectorAll('.tabs button').forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.tab').forEach((t) => { t.hidden = true; });
+    $('tab-' + btn.dataset.tab).hidden = false;
+  };
+});
+
+// --- dashboard ---
+async function refreshAll() {
+  try {
+    const me = await api('/api/auth/me');
+    family = me.family;
+    $('familyLine').textContent = family ? `Family: ${family.name}` : '';
+    children = await api('/api/children');
+    alerts = await api('/api/alerts');
+    words = await api('/api/watch-words');
+    renderChildren();
+    renderAlerts();
+    renderWords();
+    renderPairing();
+    const unack = alerts.filter((a) => !a.acknowledged).length;
+    $('alertCount').hidden = unack === 0;
+    $('alertCount').textContent = unack;
+  } catch (err) {
+    showError(err.message);
+    // A stale token (e.g. from an old database) must not leave the
+    // dashboard showing with no sign-in form. Send the user back to login.
+    if (/not signed in|unauthori[sz]ed|401/i.test(err.message)) {
+      token = ''; localStorage.removeItem('cnc_token');
+      setLoggedIn(false);
+    }
+  }
+}
+
+function renderChildren() {
+  const grid = $('childrenGrid');
+  if (!children.length) { grid.innerHTML = '<p>No children added yet.</p>'; return; }
+  grid.innerHTML = children.map((c) => `
+    <div class="card">
+      <h3>${esc(c.name)} <span class="pill ${c.paired ? 'green' : 'grey'}">${c.paired ? 'Paired' : 'Not paired yet'}</span></h3>
+      <p class="muted">${c.age} · ${esc(c.device)} · ${c.dailyLimitMinutes} min/day</p>
+      <p>Internet browsing: <strong>${c.internetOn ? 'On' : 'Blocked'}</strong></p>
+      <p class="muted">Downtime ${esc(c.downtimeStart)}–${esc(c.downtimeEnd)}</p>
+      <button data-open="${c.id}">Open ${esc(c.name)}</button>
+    </div>`).join('');
+  grid.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => openChild(b.dataset.open); });
+}
+
+async function openChild(id) {
+  selectedChildId = id;
+  const detail = await api('/api/children/' + id);
+  const places = await api('/api/children/' + id + '/places');
+  const rules = await api('/api/children/' + id + '/rules');
+  const week = await api('/api/children/' + id + '/usage/week');
+  $('childDetail').innerHTML = `
+    <div class="card">
+      <h3>${esc(detail.name)} — today</h3>
+      <p><strong>${detail.totalMinutesToday} min</strong> of ${detail.dailyLimitMinutes} min limit</p>
+      ${detail.usageToday.map((u) => `<div class="row"><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span>${u.minutesToday} min${u.limitMinutes ? ' / ' + u.limitMinutes + ' min' : ''}</span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
+      <p class="muted">Last 7 days: ${week.map((d) => `${d.date.slice(5)}: ${d.totalMinutes}m`).join(' · ') || '—'}</p>
+      <h4>Controls</h4>
+      <label class="toggle-label"><input type="checkbox" id="internetToggle" ${detail.internetOn ? 'checked' : ''}> Internet browsing on</label>
+      <p class="hint">Parent can block browsing and set downtime remotely. This is not a system-wide internet kill switch — ${esc(detail.name)}'s phone enforces the rule on itself.</p>
+      <div class="inline-form">
+        <label>Daily limit <input id="limitInput" type="number" value="${detail.dailyLimitMinutes}" style="width:90px"></label>
+        <label>Downtime <input id="downStart" type="time" value="${detail.downtimeStart}"> – <input id="downEnd" type="time" value="${detail.downtimeEnd}"></label>
+        <button id="saveControls">Save controls</button>
+      </div>
+      <h4>Per-app rules <button id="addRuleBtn" class="secondary" title="Add an app rule" style="padding:.2rem .6rem">+</button></h4>
+      <div id="addRuleForm" class="inline-form" hidden>
+        <input id="ruleAppName" placeholder="App name, e.g. TikTok" style="width:180px">
+        <input id="ruleLimit" type="number" min="0" placeholder="Limit (min)" style="width:110px">
+        <label class="toggle-label"><input type="checkbox" id="ruleBlocked"> Blocked</label>
+        <button id="saveRule">Add rule</button>
+      </div>
+      ${rules.map((r) => `<div class="row"><span>${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}</span><span>${r.limitMinutes ? r.limitMinutes + ' min' : ''} ${r.blocked ? '· Blocked' : ''} <button data-block-rule="${r.id}" class="secondary">${r.blocked ? 'Unblock' : 'Block'}</button> <button data-del-rule="${r.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No per-app rules yet.</p>'}
+      <h4>Location &amp; safe places</h4>
+      <p>${detail.latestLocation ? `Last seen: ${detail.latestLocation.latitude.toFixed(4)}, ${detail.latestLocation.longitude.toFixed(4)} at ${new Date(detail.latestLocation.recordedAt).toLocaleString()}` : 'No location yet.'}</p>
+      ${places.map((p) => `<div class="row"><span>${esc(p.name)}</span><span class="muted">${p.latitude}, ${p.longitude} · ${p.radiusMetres}m</span></div>`).join('')}
+      <p><button class="danger" id="removeChild">Remove this child</button></p>
+    </div>`;
+  $('internetToggle').onchange = async (e) => {
+    await api('/api/children/' + id, { method: 'PATCH', body: JSON.stringify({ internetOn: e.target.checked }) });
+    await refreshAll(); await openChild(id);
+  };
+  $('saveControls').onclick = async () => {
+    await api('/api/children/' + id, { method: 'PATCH', body: JSON.stringify({
+      dailyLimitMinutes: Number($('limitInput').value),
+      downtimeStart: $('downStart').value, downtimeEnd: $('downEnd').value,
+    }) });
+    await refreshAll(); await openChild(id);
+  };
+  $('addRuleBtn').onclick = () => { $('addRuleForm').hidden = !$('addRuleForm').hidden; $('ruleAppName').focus(); };
+  $('saveRule').onclick = async () => {
+    const appName = $('ruleAppName').value.trim();
+    if (!appName) { showError('Type an app name first.'); return; }
+    await api('/api/children/' + id + '/rules', { method: 'POST', body: JSON.stringify({
+      appName, limitMinutes: $('ruleLimit').value ? Number($('ruleLimit').value) : null,
+      blocked: $('ruleBlocked').checked,
+    }) });
+    await refreshAll(); await openChild(id);
+  };
+  $('childDetail').querySelectorAll('[data-del-rule]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Remove this app rule?')) return;
+      await api('/api/rules/' + b.dataset.delRule, { method: 'DELETE' });
+      await refreshAll(); await openChild(id);
+    };
+  });
+  $('childDetail').querySelectorAll('[data-block-rule]').forEach((b) => {
+    b.onclick = async () => {
+      const rule = rules.find((r) => r.id === b.dataset.blockRule);
+      await api('/api/rules/' + b.dataset.blockRule, { method: 'PATCH', body: JSON.stringify({ blocked: !rule.blocked }) });
+      await refreshAll(); await openChild(id);
+    };
+  });
+  $('removeChild').onclick = async () => {
+    if (!confirm(`Remove ${detail.name}? This deletes their profile, usage, alerts and places. This cannot be undone.`)) return;
+    await api('/api/children/' + id, { method: 'DELETE' });
+    $('childDetail').innerHTML = '';
+    await refreshAll();
+  };
+  $('childDetail').scrollIntoView({ behavior: 'smooth' });
+}
+
+$('addChildForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/children', { method: 'POST', body: JSON.stringify({
+      name: $('childName').value.trim(), age: Number($('childAge').value),
+      device: $('childDevice').value, dailyLimitMinutes: Number($('childLimit').value) || 180,
+    }) });
+    $('addChildForm').reset();
+    await refreshAll();
+  } catch (err) { showError(err.message); }
+};
+
+// --- alerts ---
+function childName(id) {
+  const c = children.find((x) => x.id === id);
+  return c ? c.name : 'Unknown child';
+}
+function renderAlerts() {
+  const list = $('alertsList');
+  if (!alerts.length) { list.innerHTML = '<p>No alerts yet.</p>'; return; }
+  list.innerHTML = alerts.map((a) => `
+    <div class="card">
+      <span class="pill ${a.tier}">${a.tier === 'red' ? 'Serious' : 'Review'}</span>
+      <strong> ${esc(childName(a.childId))} — “${esc(a.word)}”</strong>
+      <p class="muted">${new Date(a.time).toLocaleString()} · ${esc(a.broadPlace)} · ${esc(a.groupId)}</p>
+      ${a.groupId === 'self-harm' ? '<p><strong>Help:</strong> Kids Helpline 1800 55 1800 · Lifeline 13 11 14 · Call 000 if a child may be in immediate danger.</p>' : ''}
+      ${a.acknowledged ? '<span class="pill green">Acknowledged</span>' : `<button data-ack="${a.id}">Acknowledge</button>`}
+    </div>`).join('');
+  list.querySelectorAll('[data-ack]').forEach((b) => {
+    b.onclick = async () => { await api('/api/alerts/' + b.dataset.ack + '/acknowledge', { method: 'POST' }); await refreshAll(); };
+  });
+}
+
+// --- watch words ---
+function renderWords() {
+  const groups = {};
+  for (const w of words) { (groups[w.groupId] = groups[w.groupId] || []).push(w); }
+  $('wordsList').innerHTML = Object.entries(groups).map(([g, list]) => `
+    <div class="card word-group"><h3>${esc(g)}</h3>
+      ${list.map((w) => `<div class="row">
+        <span>“${esc(w.word)}” <span class="pill ${w.tier}">${w.tier}</span> ${w.isDefault ? '<span class="pill grey">Default</span>' : '<span class="pill grey">Yours</span>'} ${w.enabled ? '' : '<span class="pill grey">Off</span>'}</span>
+        <span>
+          <button data-toggle-word="${w.id}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
+          <button data-del-word="${w.id}" class="danger">Remove</button>
+        </span></div>`).join('')}
+    </div>`).join('') || '<p>No watch words yet.</p>';
+  $('wordsList').querySelectorAll('[data-toggle-word]').forEach((b) => {
+    b.onclick = async () => {
+      const w = words.find((x) => x.id === b.dataset.toggleWord);
+      await api('/api/watch-words/' + w.id, { method: 'PATCH', body: JSON.stringify({ enabled: !w.enabled }) });
+      await refreshAll();
+    };
+  });
+  $('wordsList').querySelectorAll('[data-del-word]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Remove this word? You can restore defaults later.')) return;
+      await api('/api/watch-words/' + b.dataset.delWord, { method: 'DELETE' });
+      await refreshAll();
+    };
+  });
+}
+$('addWordForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/watch-words', { method: 'POST', body: JSON.stringify({
+      word: $('wordText').value.trim(), groupId: $('wordGroup').value, tier: $('wordTier').value,
+    }) });
+    $('wordText').value = '';
+    await refreshAll();
+  } catch (err) { showError(err.message); }
+};
+$('restoreBtn').onclick = async () => {
+  await api('/api/watch-words/restore-defaults', { method: 'POST', body: JSON.stringify({}) });
+  await refreshAll();
+};
+
+// --- pairing ---
+function renderPairing() {
+  $('pairingBox').innerHTML = children.map((c) => `
+    <div class="card"><h3>${esc(c.name)}</h3>
+      <p>${c.paired ? 'Paired ✓' : 'Not paired yet — rules do not apply until the phone is linked.'}</p>
+      <button data-pair="${c.id}">Generate a 6-digit code</button>
+      <div id="code-${c.id}"></div>
+    </div>`).join('') || '<p>Add a child first.</p>';
+  $('pairingBox').querySelectorAll('[data-pair]').forEach((b) => {
+    b.onclick = async () => {
+      const data = await api('/api/children/' + b.dataset.pair + '/pairing/generate', { method: 'POST', body: JSON.stringify({}) });
+      $('code-' + b.dataset.pair).innerHTML = `
+        <p class="big-code">${esc(data.formattedCode)}</p>
+        <p class="muted">Expires ${new Date(data.expiresAt).toLocaleTimeString()} · 3 tries · single-use</p>`;
+    };
+  });
+}
+
+// Auto-login if a token is stored.
+if (token) {
+  setLoggedIn(true);
+  refreshAll().catch(() => { token = ''; localStorage.removeItem('cnc_token'); setLoggedIn(false); });
+}

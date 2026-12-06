@@ -1,0 +1,5 @@
+# Local server runtime files — never commit.
+data/
+.env
+node_modules/
+*.log

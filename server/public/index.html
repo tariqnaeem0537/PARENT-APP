@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connected, Not Consumed — Parent Dashboard</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>Connected, Not Consumed</h1>
+  <p class="tagline">Parent dashboard — local backend · demo data</p>
+  <button id="logoutBtn" class="secondary" hidden>Log out</button>
+</header>
+
+<main>
+  <p id="error" class="error" hidden></p>
+
+  <!-- Login / signup -->
+  <section id="authCard" class="card">
+    <h2>Sign in</h2>
+    <p>Sign in with your parent account. New here? Switch to sign-up below — a family and the 43 default watch words are created for you.</p>
+    <form id="authForm">
+      <label>Email <input id="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
+      <label>Password <input id="password" type="password" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters"></label>
+      <label id="familyNameRow" hidden>Family name <input id="familyName" type="text" placeholder="My family"></label>
+      <button type="submit" id="authSubmit">Sign in</button>
+      <button type="button" id="toggleAuth" class="secondary">New parent? Sign up instead</button>
+      <button type="button" id="demoBtn" class="secondary">Use the demo account</button>
+    </form>
+    <p class="hint">Demo login: <code>demo@connectednotconsumed.app</code> / <code>demo1234</code> — demo only, delete it before any real use.</p>
+  </section>
+
+  <!-- Dashboard -->
+  <div id="app" hidden>
+    <nav class="tabs">
+      <button data-tab="dashboard" class="active">Dashboard</button>
+      <button data-tab="alerts">Alerts <span id="alertCount" class="badge" hidden></span></button>
+      <button data-tab="words">Watch words</button>
+      <button data-tab="pairing">Pairing</button>
+    </nav>
+
+    <section id="tab-dashboard" class="tab">
+      <h2>Your family today</h2>
+      <p id="familyLine"></p>
+      <div id="childrenGrid" class="grid"></div>
+      <div class="card">
+        <h3>Add a child</h3>
+        <form id="addChildForm" class="inline-form">
+          <input id="childName" placeholder="Name" required>
+          <input id="childAge" type="number" min="4" max="17" placeholder="Age" required>
+          <select id="childDevice">
+            <option>iPhone</option><option>iPad</option>
+            <option>Android phone</option><option>Android tablet</option>
+          </select>
+          <input id="childLimit" type="number" min="30" max="600" placeholder="Daily limit (min)" value="180">
+          <button type="submit">Add a child</button>
+        </form>
+      </div>
+      <div id="childDetail"></div>
+    </section>
+
+    <section id="tab-alerts" class="tab" hidden>
+      <h2>Alerts</h2>
+      <p>You are notified which word was used and which child — plus time and broad place. You do not read the message. Talk with your child about it.</p>
+      <p class="hint">Self-harm alerts: Kids Helpline 1800 55 1800 · Lifeline 13 11 14 · If a child may be in immediate danger, call 000.</p>
+      <div id="alertsList"></div>
+    </section>
+
+    <section id="tab-words" class="tab" hidden>
+      <h2>Watch words</h2>
+      <p>The previously discussed words are the automatic default. You can add or subtract any word — including defaults — and restore defaults.</p>
+      <form id="addWordForm" class="inline-form">
+        <input id="wordText" placeholder="Add a word or phrase…" required>
+        <select id="wordGroup">
+          <option value="grooming">Grooming / predators (red)</option>
+          <option value="self-harm">Self-harm (red)</option>
+          <option value="eating-body">Eating &amp; body image (red)</option>
+          <option value="mood">Mood &amp; mental health (amber)</option>
+          <option value="bullying">Bullying (amber)</option>
+          <option value="scams">Scams &amp; danger (red)</option>
+        </select>
+        <select id="wordTier"><option value="red">Red — notify immediately</option><option value="amber">Amber — review</option></select>
+        <button type="submit">Add word</button>
+      </form>
+      <button id="restoreBtn" class="secondary">Restore all defaults</button>
+      <div id="wordsList"></div>
+    </section>
+
+    <section id="tab-pairing" class="tab" hidden>
+      <h2>Pair a child's phone</h2>
+      <p>Pick a child, show them the 6-digit code, and they enter it in the app under “I'm a child”. The code lasts 10 minutes, allows 3 tries, and can only be used once. The server stores only a hash of the code — never the code itself.</p>
+      <div id="pairingBox"></div>
+      <p class="hint">After pairing, turn on permissions on the child's phone with the parent present — iPhone/iPad: Screen Time via Apple Family Sharing; Android: Usage Access, Accessibility and location. Permissions cannot be turned on remotely.</p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p>Local backend only — nothing leaves this computer. Parent can block browsing and set downtime remotely. This is not a system-wide internet kill switch: the child's phone enforces the rule on itself.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

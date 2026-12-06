@@ -1,0 +1,269 @@
+// client.ts — API client for the local Connected, Not Consumed backend.
+// The mobile app talks to the same REST API as the parent dashboard
+// (server/), so parent and dashboard always see the same data.
+//
+// Configure in .env (git-ignored):
+//   EXPO_PUBLIC_API_URL=http://localhost:3000
+// On a real phone, localhost is the phone itself — point it at the Mac
+// running the server instead, e.g. http://192.168.1.10:3000
+// (the Mac's LAN address; the server binds 127.0.0.1 by default, so set
+// HOST=0.0.0.0 in server/.env only on a trusted home network).
+//
+// Auth tokens are kept in SecureStore, never in plain AsyncStorage.
+// The Supabase client is NOT used here; this is the local backend.
+// When Shaun moves to production, the same endpoint shapes map onto
+// Supabase (see src/backend/README.md) — the schema.sql version of
+// the schema is unchanged.
+
+import * as SecureStore from 'expo-secure-store';
+import type { BroadPlace, Child, WatchWordAlert } from '../lib/types';
+import type { ChildRow, PairingCodeRow, PlaceRow, RuleRow, WatchWordRow } from './api';
+
+const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+const TOKEN_KEY = 'cnc_api_token';
+
+export async function setToken(token: string | null): Promise<void> {
+  if (token) await SecureStore.setItemAsync(TOKEN_KEY, token);
+  else await SecureStore.deleteItemAsync(TOKEN_KEY);
+}
+
+export async function getToken(): Promise<string | null> {
+  return SecureStore.getItemAsync(TOKEN_KEY);
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
+  const token = await getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error || `Request failed (${res.status})`);
+  return data as T;
+}
+
+const get = <T>(path: string) => request<T>(path);
+const post = <T>(path: string, body: unknown = {}) =>
+  request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+const patch = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+const del = <T>(path: string) => request<T>(path, { method: 'DELETE' });
+
+// ---------------------------------------------------------------- auth
+export interface AuthResult {
+  token: string;
+  expiresAt: string;
+  parent: { id: string; email: string };
+  family: { id: string; name: string };
+}
+
+export async function signup(email: string, password: string, familyName?: string): Promise<AuthResult> {
+  const result = await post<AuthResult>('/api/auth/signup', { email, password, familyName });
+  await setToken(result.token);
+  return result;
+}
+
+export async function login(email: string, password: string): Promise<AuthResult> {
+  const result = await post<AuthResult>('/api/auth/login', { email, password });
+  await setToken(result.token);
+  return result;
+}
+
+export async function logout(): Promise<void> {
+  try { await post('/api/auth/logout'); } finally { await setToken(null); }
+}
+
+export async function health(): Promise<{ ok: boolean }> {
+  return get('/api/health');
+}
+
+// ---------------------------------------------------------------- families & children
+export async function listChildren(): Promise<ChildRow[]> {
+  return get('/api/children');
+}
+
+export interface ChildDetail extends ChildRow {
+  usageToday: { appName: string; category: string; minutesToday: number; limitMinutes: number | null; lastUsed: string }[];
+  totalMinutesToday: number;
+  latestLocation: { latitude: number; longitude: number; recordedAt: string } | null;
+  unacknowledgedAlerts: number;
+}
+
+export async function getChild(id: string): Promise<ChildDetail> {
+  return get(`/api/children/${id}`);
+}
+
+export async function addChild(input: {
+  name: string; age: number; device: Child['device']; dailyLimitMinutes?: number;
+}): Promise<ChildRow> {
+  return post('/api/children', input);
+}
+
+export async function updateChild(
+  id: string,
+  input: Partial<Pick<Child, 'name' | 'age' | 'device' | 'dailyLimitMinutes' | 'internetOn' | 'downtimeStart' | 'downtimeEnd'>>,
+): Promise<ChildRow> {
+  return patch(`/api/children/${id}`, input);
+}
+
+/** Two-tap remove in the UI; this is the second tap. */
+export async function removeChild(id: string): Promise<{ ok: boolean }> {
+  return del(`/api/children/${id}`);
+}
+
+// ---------------------------------------------------------------- rules
+export async function listRules(childId: string): Promise<RuleRow[]> {
+  return get(`/api/children/${childId}/rules`);
+}
+
+export async function addRule(
+  childId: string,
+  input: { appName?: string; appToken?: string; androidPackage?: string; limitMinutes?: number | null; blocked?: boolean },
+): Promise<RuleRow> {
+  return post(`/api/children/${childId}/rules`, input);
+}
+
+export async function updateRule(id: string, input: { limitMinutes?: number | null; blocked?: boolean; appName?: string }): Promise<{ ok: boolean }> {
+  return patch(`/api/rules/${id}`, input);
+}
+
+export async function deleteRule(id: string): Promise<{ ok: boolean }> {
+  return del(`/api/rules/${id}`);
+}
+
+// ---------------------------------------------------------------- alerts
+// Notification-only: { word, childId, time, broadPlace, tier, groupId }.
+// The server rejects any message text / sender / recipient fields.
+export async function createAlert(input: {
+  childId: string; word: string; broadPlace: BroadPlace;
+  tier: 'red' | 'amber'; groupId: string; time?: string;
+}): Promise<WatchWordAlert> {
+  return post('/api/alerts', input);
+}
+
+export async function listAlerts(params?: { childId?: string; acknowledged?: boolean; tier?: string }): Promise<WatchWordAlert[]> {
+  const q = new URLSearchParams();
+  if (params?.childId) q.set('childId', params.childId);
+  if (params?.acknowledged !== undefined) q.set('acknowledged', String(params.acknowledged));
+  if (params?.tier) q.set('tier', params.tier);
+  const suffix = q.toString() ? `?${q}` : '';
+  return get(`/api/alerts${suffix}`);
+}
+
+export async function acknowledgeAlert(id: string): Promise<WatchWordAlert> {
+  return post(`/api/alerts/${id}/acknowledge`);
+}
+
+// ---------------------------------------------------------------- watch words
+export async function listWatchWords(): Promise<WatchWordRow[]> {
+  return get('/api/watch-words');
+}
+
+export async function addWatchWord(word: string, groupId: string, tier: 'red' | 'amber'): Promise<WatchWordRow> {
+  return post('/api/watch-words', { word, groupId, tier });
+}
+
+export async function setWatchWordEnabled(id: string, enabled: boolean): Promise<WatchWordRow> {
+  return patch(`/api/watch-words/${id}`, { enabled });
+}
+
+export async function removeWatchWord(id: string): Promise<{ ok: boolean }> {
+  return del(`/api/watch-words/${id}`);
+}
+
+export async function restoreDefaultWatchWords(groupId?: string): Promise<{ ok: boolean; restored: number }> {
+  return post('/api/watch-words/restore-defaults', { groupId });
+}
+
+// ---------------------------------------------------------------- places & locations
+export async function listPlaces(childId: string): Promise<PlaceRow[]> {
+  return get(`/api/children/${childId}/places`);
+}
+
+export async function addPlace(
+  childId: string,
+  input: { name: string; latitude: number; longitude: number; radiusMetres?: number },
+): Promise<PlaceRow> {
+  return post(`/api/children/${childId}/places`, input);
+}
+
+export async function deletePlace(id: string): Promise<{ ok: boolean }> {
+  return del(`/api/places/${id}`);
+}
+
+export async function reportLocation(childId: string, latitude: number, longitude: number): Promise<{ ok: boolean }> {
+  // Called with the child's device token (issued at pairing) or a parent token.
+  return post(`/api/children/${childId}/locations`, { latitude, longitude });
+}
+
+export async function latestLocation(childId: string): Promise<{ latitude: number; longitude: number; recordedAt: string } | null> {
+  return get(`/api/children/${childId}/location/latest`);
+}
+
+// ---------------------------------------------------------------- usage
+export async function usageToday(childId: string, date?: string): Promise<{
+  date: string; totalMinutes: number;
+  apps: { appName: string; category: string; minutesToday: number; limitMinutes: number | null }[];
+}> {
+  return get(`/api/children/${childId}/usage${date ? `?date=${date}` : ''}`);
+}
+
+export async function usageWeek(childId: string): Promise<{ date: string; totalMinutes: number }[]> {
+  return get(`/api/children/${childId}/usage/week`);
+}
+
+export async function reportUsage(
+  childId: string,
+  input: { appName: string; category?: string; minutesToday: number; limitMinutes?: number | null; date?: string },
+): Promise<{ ok: boolean }> {
+  return post(`/api/children/${childId}/usage`, input);
+}
+
+// ---------------------------------------------------------------- pairing
+export interface PairingGenerated {
+  pairingId: string; childId: string; code: string; formattedCode: string;
+  expiresAt: string; attemptsAllowed: number;
+}
+
+/** Parent side: generate a code to read out to the child. */
+export async function generatePairingCode(childId: string): Promise<PairingGenerated> {
+  return post(`/api/children/${childId}/pairing/generate`);
+}
+
+/** Child side: verify the code the child typed. No parent token needed. */
+export async function verifyPairingCode(childId: string, code: string): Promise<{
+  ok: boolean; childId: string; familyId: string; deviceToken: string;
+}> {
+  // This call is deliberately unauthenticated: the child has no account
+  // yet. The server checks the code hash, 10-minute expiry and 3 attempts.
+  const res = await fetch(`${API_URL}/api/pairing/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ childId, code }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error || `Pairing failed (${res.status})`);
+  return data as { ok: boolean; childId: string; familyId: string; deviceToken: string };
+}
+
+/** Store the device token after pairing, so the child device can report
+ *  usage / locations and create alerts for itself. */
+export async function setDeviceToken(token: string): Promise<void> {
+  await SecureStore.setItemAsync('cnc_device_token', token);
+}
+
+export async function getDeviceToken(): Promise<string | null> {
+  return SecureStore.getItemAsync('cnc_device_token');
+}
