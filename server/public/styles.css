@@ -40,7 +40,10 @@ label input { display:block; width:100%; margin-top:.25rem; }
    heading row lines up with the rows below it — the heading's empty
    buttons column is the same width as the real buttons, otherwise
    the headings shift across and sit over the wrong numbers. */
-.app-row { display:grid; grid-template-columns: minmax(0, 1fr) 85px 85px 215px; align-items:center; }
+.app-row { display:grid; grid-template-columns: 28px minmax(0, 1fr) 85px 85px 215px; align-items:center; }
+.drag-handle { cursor:grab; color:var(--muted); font-size:1.1rem; user-select:none; }
+.app-row.dragging { opacity:.5; }
+.app-row.drag-over { border-top:2px solid var(--teal); }
 .app-num { text-align:right; white-space:nowrap; }
 .app-btns { display:flex; gap:.3rem; align-items:center; }
 .muted { color:var(--muted); }

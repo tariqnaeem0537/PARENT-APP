@@ -1,4 +1,9 @@
 // ChildTodayScreen — app-by-app usage + 7-day chart (prototype match).
+// The app list is in the parent's own order: in the live app this is
+// a press-and-hold drag list (e.g. react-native-draggable-flatlist),
+// and the new order is saved with saveAppOrder(childId, order) from
+// src/backend/client.ts. The server returns the list in that order;
+// apps with no saved order go after them, most-used first.
 import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import type { AppUsage, Child } from '../lib/types';

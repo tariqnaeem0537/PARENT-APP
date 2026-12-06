@@ -148,8 +148,9 @@ async function openChild(id) {
       <h3>${esc(detail.name)} — today <button id="resetLimits" class="secondary" title="Reset limits to defaults" style="padding:.2rem .6rem">Reset limits</button></h3>
       ${detail.paired ? '' : `<p><span class="pill grey">Not paired yet</span> ${esc(detail.name)}'s phone isn't paired yet, so there is no screen time, no safe places and no arrivals to show. Pair it from the <strong>Setup</strong> tab — once it is paired, this page fills in exactly like Mia's and Jack's.</p>`}
       <p><strong>${detail.totalMinutesToday} min used</strong> of ${detail.dailyLimitMinutes} min allowed today</p>
-      <div class="row app-row muted" style="font-size:.85rem;border-bottom:1px solid var(--line)"><span>App</span><span class="app-num">Actual</span><span class="app-num">Allowed</span><span></span></div>
-      ${detail.usageToday.map((u) => `<div class="row app-row"><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span class="app-num">${u.minutesToday} min</span><span class="app-num">${u.limitMinutes != null ? u.limitMinutes + ' min' : 'no limit'}</span><span class="app-btns"><button data-limit-app="${esc(u.appName)}" data-limit-delta="-5" class="secondary" title="Allow 5 minutes less">−</button> <button data-limit-app="${esc(u.appName)}" data-limit-delta="5" class="secondary" title="Allow 5 minutes more">+</button> <button data-remove-app="${esc(u.appName)}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
+      <div class="row app-row muted" style="font-size:.85rem;border-bottom:1px solid var(--line)"><span></span><span>App</span><span class="app-num">Actual</span><span class="app-num">Allowed</span><span></span></div>
+      ${detail.usageToday.map((u) => `<div class="row app-row" draggable="true" data-app="${esc(u.appName)}"><span class="drag-handle" title="Hold and drag to move this app up or down">⠿</span><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span class="app-num">${u.minutesToday} min</span><span class="app-num">${u.limitMinutes != null ? u.limitMinutes + ' min' : 'no limit'}</span><span class="app-btns"><button data-limit-app="${esc(u.appName)}" data-limit-delta="-5" class="secondary" title="Allow 5 minutes less">−</button> <button data-limit-app="${esc(u.appName)}" data-limit-delta="5" class="secondary" title="Allow 5 minutes more">+</button> <button data-remove-app="${esc(u.appName)}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
+      <p class="hint">Hold the <strong>⠿</strong> handle next to an app and drag it up or down to put the apps in whatever order you want — the order is saved.</p>
       <p class="hint">+ and − change the time allowed on that app by 5 minutes. Reset limits puts the daily limit back to 180 minutes (3 hours), YouTube to 60 minutes allowed, and every other app back to unlimited. Remove takes the app off ${esc(detail.name)}'s list and blocks it. You can unblock it again under Per-app rules below.</p>
       <p class="muted">Last 7 days: ${week.map((d) => `${d.date.slice(5)}: ${d.totalMinutes}m`).join(' · ') || '—'}</p>
       <h4>Controls</h4>
@@ -216,6 +217,37 @@ async function openChild(id) {
       await refreshAll(); await openChild(id);
     } catch (err) { showError(err.message); }
   };
+  // Hold and drag an app to move it up or down the list (Shaun,
+  // 2026-12-06). The new order is saved for this child, so the list
+  // stays in the parent's order. The live app uses the same saved
+  // order with a press-and-hold drag list.
+  const appRows = [...$('childDetail').querySelectorAll('[data-app]')];
+  let draggedApp = null;
+  appRows.forEach((row) => {
+    row.addEventListener('dragstart', (e) => {
+      draggedApp = row.dataset.app;
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', draggedApp); } catch { /* older browser */ }
+    });
+    row.addEventListener('dragend', () => { row.classList.remove('dragging'); draggedApp = null; });
+    row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drag-over'); });
+    row.addEventListener('dragleave', () => { row.classList.remove('drag-over'); });
+    row.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      row.classList.remove('drag-over');
+      const targetApp = row.dataset.app;
+      if (!draggedApp || draggedApp === targetApp) return;
+      const order = appRows.map((r) => r.dataset.app);
+      const from = order.indexOf(draggedApp);
+      const to = order.indexOf(targetApp);
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      try {
+        await api('/api/children/' + id + '/app-order', { method: 'POST', body: JSON.stringify({ order }) });
+        await refreshAll(); await openChild(id);
+      } catch (err) { showError(err.message); }
+    });
+  });
   $('childDetail').querySelectorAll('[data-limit-app]').forEach((b) => {
     b.onclick = async () => {
       const appName = b.dataset.limitApp;

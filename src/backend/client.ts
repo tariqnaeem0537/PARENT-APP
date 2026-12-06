@@ -283,6 +283,14 @@ export async function resetLimits(childId: string): Promise<{ ok: boolean; daily
   return post(`/api/children/${childId}/usage/reset-limits`, {});
 }
 
+export async function saveAppOrder(childId: string, order: string[]): Promise<{ ok: boolean; order: string[] }> {
+  // The parent's own order for the app list: hold an app and move it
+  // up or down. The live app uses a press-and-hold drag list and
+  // sends the whole list in its new order to this endpoint; the
+  // Today list is then shown in that order.
+  return post(`/api/children/${childId}/app-order`, { order });
+}
+
 // ---------------------------------------------------------------- usage
 export async function usageToday(childId: string, date?: string): Promise<{
   date: string; totalMinutes: number;

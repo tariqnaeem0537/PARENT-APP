@@ -232,6 +232,17 @@ app.get('/api/children/:id', requireParent, (req, res) => {
     });
   }
   usageRows.sort((a, b) => b.minutes_today - a.minutes_today);
+  // The parent's own order (hold an app and move it up or down):
+  // ordered apps first in the saved order, the rest after them,
+  // most-used first.
+  const orderRows = db.prepare('SELECT app_name, sort_order FROM app_order WHERE child_id = ?').all(child.id);
+  const orderMap = new Map(orderRows.map((r) => [r.app_name, r.sort_order]));
+  usageRows.sort((a, b) => {
+    const oa = orderMap.has(a.app_name) ? orderMap.get(a.app_name) : Number.MAX_SAFE_INTEGER;
+    const ob = orderMap.has(b.app_name) ? orderMap.get(b.app_name) : Number.MAX_SAFE_INTEGER;
+    if (oa !== ob) return oa - ob;
+    return b.minutes_today - a.minutes_today;
+  });
   const totalToday = usageRows.reduce((s, u) => s + u.minutes_today, 0);
   const latestArrival = db.prepare(
     `SELECT a.*, p.name AS place_name, p.address AS place_address
@@ -863,6 +874,25 @@ app.post('/api/children/:id/usage/reset-limits', requireParent, (req, res) => {
   db.prepare("UPDATE rules SET limit_minutes = CASE WHEN app_name = 'YouTube' THEN 60 ELSE NULL END, blocked = 0 WHERE child_id = ?")
     .run(childId);
   res.json({ ok: true, childId, dailyLimitMinutes: 180, youTubeLimitMinutes: 60 });
+});
+
+// Save the parent's own order for the child's app list (Shaun,
+// 2026-12-06): the parent holds an app and moves it up or down, and
+// the dashboard sends the whole list in the new order. The live app
+// uses the same endpoint with its press-and-hold drag list.
+app.post('/api/children/:id/app-order', requireParent, (req, res) => {
+  const found = childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const { order } = req.body || {};
+  if (!Array.isArray(order) || order.some((a) => typeof a !== 'string')) {
+    return sendErr(res, 400, 'An order list of app names is required.');
+  }
+  db.prepare('DELETE FROM app_order WHERE child_id = ?').run(found.child.id);
+  order.forEach((appName, i) => {
+    db.prepare('INSERT INTO app_order (child_id, app_name, sort_order) VALUES (?, ?, ?)')
+      .run(found.child.id, appName, i);
+  });
+  res.json({ ok: true, childId: found.child.id, order });
 });
 
 // ---------------------------------------------------------------- pairing

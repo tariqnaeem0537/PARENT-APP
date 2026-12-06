@@ -193,6 +193,18 @@ CREATE TABLE IF NOT EXISTS arrivals (
 
 CREATE INDEX IF NOT EXISTS idx_arrivals_child ON arrivals(child_id, arrived_at);
 
+-- APP ORDER: the parent's own ordering of the child's app list
+-- (Shaun, 2026-12-06). The parent holds an app and moves it up or
+-- down; the order is saved per child and the Today list is shown in
+-- that order. Apps with no saved order go after the ordered ones,
+-- most-used first.
+CREATE TABLE IF NOT EXISTS app_order (
+  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+  app_name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL,
+  PRIMARY KEY (child_id, app_name)
+);
+
 CREATE INDEX IF NOT EXISTS idx_children_family ON children(family_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_child ON alerts(child_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_locations_child ON locations(child_id, recorded_at);
