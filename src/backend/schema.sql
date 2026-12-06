@@ -61,12 +61,13 @@ create table if not exists alerts (
   acknowledged boolean not null default false
 );
 
+-- Safe places are street addresses only (Shaun, 2026-12-06) — no
+-- GPS coordinates are stored for a place.
 create table if not exists places (
   id uuid primary key default gen_random_uuid(),
   child_id uuid not null references children(id) on delete cascade,
   name text not null,
-  latitude double precision not null,
-  longitude double precision not null,
+  address text not null,
   radius_metres int not null default 100
 );
 

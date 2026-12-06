@@ -173,20 +173,16 @@ async function openChild(id) {
         <p class="hint">Demo only: tapping “Got it” here marks the message Read, as the child tapping it on their phone would. On a real phone the child sees this full-screen in the app, or as a notification if they are in another app.</p>
       </div>` : ''}
       ${messages.map((m) => `<div class="row"><span>“${esc(m.text)}”</span><span><span class="pill ${m.status === 'read' ? 'green' : m.status === 'delivered' ? 'amber' : 'grey'}">${m.status === 'read' ? 'Read' : m.status === 'delivered' ? 'Delivered' : 'Sent'}</span> <span class="muted">${new Date(m.readAt || m.deliveredAt || m.createdAt).toLocaleString()}</span></span></div>`).join('') || '<p class="muted">No messages sent yet.</p>'}
-      <h4>Location &amp; safe places <button id="addPlaceBtn" class="secondary" title="Add a safe place" style="padding:.2rem .6rem">+</button></h4>
+      <h4>Safe places <button id="addPlaceBtn" class="secondary" title="Add a safe place" style="padding:.2rem .6rem">+</button></h4>
       <div id="addPlaceForm" class="inline-form" hidden>
         <input id="placeName" placeholder="Place name, e.g. Home" style="width:160px">
-        <input id="placeAddress" placeholder="Address, e.g. 12 Smith St, Melbourne" style="flex:1;min-width:220px">
+        <input id="placeAddress" placeholder="Street address, e.g. 12 Smith St, Melbourne" style="flex:1;min-width:220px">
         <button id="lookupAddress" class="secondary" type="button">Look up address</button>
-        <input id="placeLat" type="number" step="any" placeholder="Latitude" style="width:120px">
-        <input id="placeLng" type="number" step="any" placeholder="Longitude" style="width:120px">
         <input id="placeRadius" type="number" min="10" placeholder="Radius (m)" value="100" style="width:110px">
         <button id="savePlace">Add place</button>
-        ${detail.latestLocation ? `<button id="useLastSeen" class="secondary" type="button">Use ${esc(detail.name)}'s last seen location</button>` : ''}
       </div>
-      <p class="hint">Type an address and tap “Look up address” — it opens Google Maps with that address shown, and fills in the coordinates here for you. Or enter the coordinates directly: in Google Maps, right-click a place and copy them. ${esc(detail.name)} can see these places in their app, but cannot add, change or delete them — only a parent can.</p>
-      <p>${detail.latestLocation ? `Last seen: ${detail.latestLocation.latitude.toFixed(4)}, ${detail.latestLocation.longitude.toFixed(4)} at ${new Date(detail.latestLocation.recordedAt).toLocaleString()}` : 'No location yet.'}</p>
-      ${places.map((p) => `<div class="row"><span>${esc(p.name)}</span><span class="muted">${p.latitude}, ${p.longitude} · ${p.radiusMetres}m <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
+      <p class="hint">Safe places are street addresses only — no map coordinates. Type an address and tap “Look up address” to check it on Google Maps. ${esc(detail.name)} can see these places in their app, but cannot add, change or delete them — only a parent can.</p>
+      ${places.map((p) => `<div class="row"><span>${esc(p.name)}<br><span class="muted">${esc(p.address || '')}</span></span><span class="muted">${p.radiusMetres}m <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
       <p><button class="danger" id="removeChild">Remove this child</button></p>
     </div>`;
   $('internetToggle').onchange = async (e) => {
@@ -237,43 +233,19 @@ async function openChild(id) {
     };
   });
   $('addPlaceBtn').onclick = () => { $('addPlaceForm').hidden = !$('addPlaceForm').hidden; $('placeName').focus(); };
-  $('lookupAddress').onclick = async () => {
+  $('lookupAddress').onclick = () => {
     const q = $('placeAddress').value.trim();
     if (!q) { showError('Type an address first.'); return; }
     // Take the parent straight to Google Maps with that address shown.
     window.open('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q), '_blank');
-    // Still fill in the coordinates in the background, so Add place
-    // works when they come back — no copying needed.
-    showError('');
-    $('lookupAddress').disabled = true;
-    $('lookupAddress').textContent = 'Looking up…';
-    try {
-      const found = await api('/api/geocode?q=' + encodeURIComponent(q));
-      $('placeLat').value = found.latitude;
-      $('placeLng').value = found.longitude;
-      $('placeAddress').value = found.displayName;
-      if (!$('placeName').value.trim()) $('placeName').value = found.displayName.split(',')[0];
-    } catch (err) { showError(err.message); } finally {
-      $('lookupAddress').disabled = false;
-      $('lookupAddress').textContent = 'Look up address';
-    }
   };
-  const useLastSeen = $('useLastSeen');
-  if (useLastSeen) {
-    useLastSeen.onclick = () => {
-      $('placeLat').value = detail.latestLocation.latitude;
-      $('placeLng').value = detail.latestLocation.longitude;
-      $('placeName').focus();
-    };
-  }
   $('savePlace').onclick = async () => {
     const name = $('placeName').value.trim();
-    const latitude = Number($('placeLat').value);
-    const longitude = Number($('placeLng').value);
+    const address = $('placeAddress').value.trim();
     if (!name) { showError('Give the place a name first.'); return; }
-    if (!latitude || !longitude) { showError('Add a latitude and longitude — see the Google Maps hint above.'); return; }
+    if (!address) { showError('Type the street address.'); return; }
     await api('/api/children/' + id + '/places', { method: 'POST', body: JSON.stringify({
-      name, latitude, longitude, radiusMetres: Number($('placeRadius').value) || 100,
+      name, address, radiusMetres: Number($('placeRadius').value) || 100,
     }) });
     await refreshAll(); await openChild(id);
   };

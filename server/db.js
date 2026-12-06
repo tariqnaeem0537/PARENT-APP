@@ -112,12 +112,17 @@ CREATE TABLE IF NOT EXISTS alerts (
   acknowledged INTEGER NOT NULL DEFAULT 0
 );
 
+-- Safe places are hard physical addresses only (Shaun, 2026-12-06) —
+-- no GPS coordinates are entered, shown or stored for a place.
+-- The latitude/longitude columns remain in the table only so older
+-- databases still open; they are never written, read or returned.
 CREATE TABLE IF NOT EXISTS places (
   id TEXT PRIMARY KEY,
   child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  latitude REAL NOT NULL,
-  longitude REAL NOT NULL,
+  address TEXT NOT NULL DEFAULT '',
+  latitude REAL,
+  longitude REAL,
   radius_metres INTEGER NOT NULL DEFAULT 100
 );
 
@@ -264,6 +269,11 @@ async function init() {
   sqlDb = fileData ? new SQL.Database(fileData) : new SQL.Database();
   sqlDb.exec('PRAGMA foreign_keys = ON');
   sqlDb.exec(SCHEMA);
+  // Migration for databases created before places became address-only:
+  // add the address column if it is missing, and clear any stored
+  // GPS coordinates for places (they are no longer used anywhere).
+  try { sqlDb.exec("ALTER TABLE places ADD COLUMN address TEXT NOT NULL DEFAULT ''"); } catch { /* already there */ }
+  try { sqlDb.exec('UPDATE places SET latitude = NULL, longitude = NULL'); } catch { /* older table keeps its columns */ }
   save();
   initialized = true;
 }

@@ -56,8 +56,7 @@ export interface SafePlace {
   id: string;
   childId: string;
   name: string; // Home, School, Soccer
-  latitude: number;
-  longitude: number;
+  address: string; // Street address only — no coordinates (Shaun, 2026-12-06)
   radiusMetres: number;
 }
 

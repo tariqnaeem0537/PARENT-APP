@@ -217,9 +217,6 @@ app.get('/api/children/:id', requireParent, (req, res) => {
     'SELECT * FROM usage_daily WHERE child_id = ? AND date = ? ORDER BY minutes_today DESC',
   ).all(child.id, todayStr());
   const totalToday = usageRows.reduce((s, u) => s + u.minutes_today, 0);
-  const latest = db.prepare(
-    'SELECT * FROM locations WHERE child_id = ? ORDER BY recorded_at DESC LIMIT 1',
-  ).get(child.id);
   const unack = db.prepare(
     "SELECT COUNT(*) AS n FROM alerts WHERE child_id = ? AND acknowledged = 0",
   ).get(child.id).n;
@@ -230,9 +227,6 @@ app.get('/api/children/:id', requireParent, (req, res) => {
       limitMinutes: u.limit_minutes, lastUsed: u.last_used,
     })),
     totalMinutesToday: totalToday,
-    latestLocation: latest
-      ? { latitude: latest.latitude, longitude: latest.longitude, recordedAt: latest.recorded_at }
-      : null,
     unacknowledgedAlerts: unack,
   });
 });
@@ -522,50 +516,32 @@ app.post('/api/watch-words/restore-defaults', requireParent, (req, res) => {
   res.json({ ok: true, restored });
 });
 
-// ---------------------------------------------------------------- geocode
-// Address lookup for safe places (Shaun, 2026-12-06): a parent types an
-// address, this turns it into latitude/longitude via OpenStreetMap's
-// free Nominatim service (no API key, no account). The dashboard then
-// saves the place with those coordinates. Nominatim's usage policy
-// asks for a identifying User-Agent, which is sent below.
-app.get('/api/geocode', requireParent, async (req, res) => {
-  const q = String(req.query.q || '').trim();
-  if (!q) return sendErr(res, 400, 'Type an address to look up.');
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`;
-    const r = await fetch(url, { headers: { 'User-Agent': 'ConnectedNotConsumed/0.1 (parent dashboard; contact: parent)' } });
-    if (!r.ok) return sendErr(res, 502, 'The address lookup service did not answer. Try the coordinates instead.');
-    const results = await r.json();
-    if (!results.length) return sendErr(res, 404, 'No place found for that address. Check the spelling, or add a suburb and state.');
-    const top = results[0];
-    res.json({ displayName: top.display_name, latitude: Number(top.lat), longitude: Number(top.lon) });
-  } catch (e) {
-    return sendErr(res, 502, 'The address lookup failed. Check your internet connection, or enter coordinates instead.');
-  }
-});
-
 // ---------------------------------------------------------------- places
+// Safe places are hard physical addresses only (Shaun, 2026-12-06).
+// No GPS coordinates are entered, shown or returned for a place.
+// (The address lookup that used to turn an address into coordinates
+// has been removed; "Look up address" now only opens Google Maps.)
 app.get('/api/children/:id/places', requireParent, (req, res) => {
   const found = childInFamily(req, req.params.id);
   if (!found) return sendErr(res, 404, 'Child not found.');
   const rows = db.prepare('SELECT * FROM places WHERE child_id = ?').all(found.child.id);
   res.json(rows.map((r) => ({
     id: r.id, childId: r.child_id, name: r.name,
-    latitude: r.latitude, longitude: r.longitude, radiusMetres: r.radius_metres,
+    address: r.address || '', radiusMetres: r.radius_metres,
   })));
 });
 
 app.post('/api/children/:id/places', requireParent, (req, res) => {
   const found = childInFamily(req, req.params.id);
   if (!found) return sendErr(res, 404, 'Child not found.');
-  const { name, latitude, longitude, radiusMetres } = req.body || {};
-  if (!name || typeof latitude !== 'number' || typeof longitude !== 'number') {
-    return sendErr(res, 400, 'A place needs a name, latitude and longitude.');
+  const { name, address, radiusMetres } = req.body || {};
+  if (!name || !String(address || '').trim()) {
+    return sendErr(res, 400, 'A place needs a name and a street address.');
   }
   const id = uid();
-  db.prepare('INSERT INTO places (id, child_id, name, latitude, longitude, radius_metres) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(id, found.child.id, name, latitude, longitude, radiusMetres || 100);
-  res.status(201).json({ id, childId: found.child.id, name, latitude, longitude, radiusMetres: radiusMetres || 100 });
+  db.prepare('INSERT INTO places (id, child_id, name, address, radius_metres) VALUES (?, ?, ?, ?, ?)')
+    .run(id, found.child.id, name, String(address).trim(), radiusMetres || 100);
+  res.status(201).json({ id, childId: found.child.id, name, address: String(address).trim(), radiusMetres: radiusMetres || 100 });
 });
 
 app.delete('/api/places/:id', requireParent, (req, res) => {
@@ -585,7 +561,7 @@ app.get('/api/child/places', (req, res) => {
   const rows = db.prepare('SELECT * FROM places WHERE child_id = ?').all(device.child_id);
   res.json(rows.map((r) => ({
     id: r.id, childId: r.child_id, name: r.name,
-    latitude: r.latitude, longitude: r.longitude, radiusMetres: r.radius_metres,
+    address: r.address || '', radiusMetres: r.radius_metres,
   })));
 });
 

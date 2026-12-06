@@ -97,7 +97,6 @@ export async function listChildren(): Promise<ChildRow[]> {
 export interface ChildDetail extends ChildRow {
   usageToday: { appName: string; category: string; minutesToday: number; limitMinutes: number | null; lastUsed: string }[];
   totalMinutesToday: number;
-  latestLocation: { latitude: number; longitude: number; recordedAt: string } | null;
   unacknowledgedAlerts: number;
 }
 
@@ -220,7 +219,7 @@ export async function listPlaces(childId: string): Promise<PlaceRow[]> {
 
 export async function addPlace(
   childId: string,
-  input: { name: string; latitude: number; longitude: number; radiusMetres?: number },
+  input: { name: string; address: string; radiusMetres?: number },
 ): Promise<PlaceRow> {
   return post(`/api/children/${childId}/places`, input);
 }

@@ -62,8 +62,7 @@ export interface PlaceRow {
   id: string;
   childId: string;
   name: string;
-  latitude: number;
-  longitude: number;
+  address: string;
   radiusMetres: number;
 }
 
