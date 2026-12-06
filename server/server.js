@@ -411,6 +411,17 @@ app.post('/api/alerts/:id/acknowledge', requireParent, (req, res) => {
   res.json(rowToAlert(db.prepare('SELECT * FROM alerts WHERE id = ?').get(req.params.id)));
 });
 
+// A parent can delete an alert once they have dealt with it (Shaun,
+// 2026-12-06). Deleting is permanent — the alert is gone from the
+// list and from the badge count. It does not change the watch words.
+app.delete('/api/alerts/:id', requireParent, (req, res) => {
+  const row = db.prepare('SELECT * FROM alerts WHERE id = ?').get(req.params.id);
+  if (!row) return sendErr(res, 404, 'Alert not found.');
+  if (!childInFamily(req, row.child_id)) return sendErr(res, 404, 'Alert not found.');
+  db.prepare('DELETE FROM alerts WHERE id = ?').run(req.params.id);
+  res.json({ ok: true, deleted: req.params.id });
+});
+
 // ---------------------------------------------------------------- messages
 // Parent-to-child messages (Shaun, 2026-12-06). The parent writes the
 // text; the child's phone receives it and the child taps "Got it".
@@ -756,6 +767,16 @@ app.get('/api/arrivals', requireParent, (req, res) => {
   if (childId) { sql += ' AND a.child_id = ?'; vals.push(childId); }
   sql += ' ORDER BY a.arrived_at DESC LIMIT 50';
   res.json(db.prepare(sql).all(...vals).map(rowToArrival));
+});
+
+// A parent can delete an arrival notice from the Alerts tab too
+// (Shaun, 2026-12-06) — same idea as deleting a watch-word alert.
+app.delete('/api/arrivals/:id', requireParent, (req, res) => {
+  const row = db.prepare('SELECT * FROM arrivals WHERE id = ?').get(req.params.id);
+  if (!row) return sendErr(res, 404, 'Arrival not found.');
+  if (!childInFamily(req, row.child_id)) return sendErr(res, 404, 'Arrival not found.');
+  db.prepare('DELETE FROM arrivals WHERE id = ?').run(req.params.id);
+  res.json({ ok: true, deleted: req.params.id });
 });
 
 // Test button on the dashboard (labelled as a test): record an arrival

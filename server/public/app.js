@@ -494,7 +494,15 @@ function renderArrivals() {
       <span class="pill green">Arrived</span>
       <strong> ${esc(a.childName)} arrived at ${esc(a.placeName)}</strong>
       <p class="muted">${esc(a.placeAddress)} · ${new Date(a.arrivedAt).toLocaleString()}</p>
+      <button data-del-arrival="${a.id}" class="danger">Delete</button>
     </div>`).join('');
+  list.querySelectorAll('[data-del-arrival]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Delete this arrival notice?')) return;
+      await api('/api/arrivals/' + b.dataset.delArrival, { method: 'DELETE' });
+      await refreshAll();
+    };
+  });
 }
 
 // --- alerts ---
@@ -512,9 +520,17 @@ function renderAlerts() {
       <p class="muted">${new Date(a.time).toLocaleString()} · ${esc(a.broadPlace)} · ${esc(a.groupId)}</p>
       ${a.groupId === 'self-harm' ? '<p><strong>Help:</strong> Kids Helpline 1800 55 1800 · Lifeline 13 11 14 · Call 000 if a child may be in immediate danger.</p>' : ''}
       ${a.acknowledged ? '<span class="pill green">Acknowledged</span>' : `<button data-ack="${a.id}">Acknowledge</button>`}
+      <button data-del-alert="${a.id}" class="danger">Delete</button>
     </div>`).join('');
   list.querySelectorAll('[data-ack]').forEach((b) => {
     b.onclick = async () => { await api('/api/alerts/' + b.dataset.ack + '/acknowledge', { method: 'POST' }); await refreshAll(); };
+  });
+  list.querySelectorAll('[data-del-alert]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Delete this alert? This cannot be undone.')) return;
+      await api('/api/alerts/' + b.dataset.delAlert, { method: 'DELETE' });
+      await refreshAll();
+    };
   });
 }
 

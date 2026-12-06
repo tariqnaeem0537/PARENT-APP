@@ -166,6 +166,16 @@ export async function acknowledgeAlert(id: string): Promise<WatchWordAlert> {
   return post(`/api/alerts/${id}/acknowledge`);
 }
 
+export async function deleteAlert(id: string): Promise<{ ok: boolean }> {
+  // Permanent — the alert leaves the list and the badge count.
+  return del(`/api/alerts/${id}`);
+}
+
+export async function deleteArrival(id: string): Promise<{ ok: boolean }> {
+  // Same for an arrival notice on the Alerts tab.
+  return del(`/api/arrivals/${id}`);
+}
+
 // ---------------------------------------------------------------- parent messages
 // Parent-written messages to a child. Status: sent -> delivered -> read.
 // The child's app fetches them (marks delivered) and the child tapping
