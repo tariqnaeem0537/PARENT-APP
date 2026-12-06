@@ -304,7 +304,14 @@ app.delete('/api/children/:id', requireParent, (req, res) => {
 app.get('/api/children/:id/rules', requireParent, (req, res) => {
   const found = childInFamily(req, req.params.id);
   if (!found) return sendErr(res, 404, 'Child not found.');
-  const rows = db.prepare('SELECT * FROM rules WHERE child_id = ? ORDER BY updated_at DESC').all(found.child.id);
+  // Rules are shown in the parent's own app order (same order as the
+  // Today list, Shaun 2026-12-06); apps with no saved order go last.
+  const rows = db.prepare(
+    `SELECT r.*, ao.sort_order FROM rules r
+     LEFT JOIN app_order ao ON ao.child_id = r.child_id AND ao.app_name = r.app_name
+     WHERE r.child_id = ?
+     ORDER BY (ao.sort_order IS NULL), ao.sort_order, r.updated_at DESC`,
+  ).all(found.child.id);
   res.json(rows.map((r) => ({
     id: r.id, childId: r.child_id, appToken: r.app_token, androidPackage: r.android_package,
     appName: r.app_name, limitMinutes: r.limit_minutes, blocked: Boolean(r.blocked), updatedAt: r.updated_at,

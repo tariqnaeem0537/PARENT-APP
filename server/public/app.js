@@ -168,7 +168,8 @@ async function openChild(id) {
         <label class="toggle-label"><input type="checkbox" id="ruleBlocked"> Blocked</label>
         <button id="saveRule">Add rule</button>
       </div>
-      ${rules.map((r) => `<div class="row"><span>${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}</span><span>${r.limitMinutes ? r.limitMinutes + ' min' : ''} ${r.blocked ? '· Blocked' : ''} <button data-block-rule="${r.id}" class="secondary">${r.blocked ? 'Unblock' : 'Block'}</button> <button data-del-rule="${r.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No per-app rules yet.</p>'}
+      ${rules.map((r) => `<div class="row" draggable="true" data-rule-app="${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}"><span><span class="drag-handle" title="Hold and drag to move this app up or down">⠿</span> ${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}</span><span>${r.limitMinutes ? r.limitMinutes + ' min' : ''} ${r.blocked ? '· Blocked' : ''} <button data-block-rule="${r.id}" class="secondary">${r.blocked ? 'Unblock' : 'Block'}</button> <button data-del-rule="${r.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No per-app rules yet.</p>'}
+      <p class="hint">Hold the <strong>⠿</strong> handle next to an app and drag it up or down — same order as the Today list above.</p>
       <h4>Message ${esc(detail.name)}</h4>
       <p class="hint">Your message goes to ${esc(detail.name)}'s phone. On iPhone it arrives as a loud notification; on Android it can pop up over what they are doing. You will see Sent, then Delivered, then Read once they tap “Got it”.</p>
       <div class="inline-form">
@@ -241,6 +242,43 @@ async function openChild(id) {
       const order = appRows.map((r) => r.dataset.app);
       const from = order.indexOf(draggedApp);
       const to = order.indexOf(targetApp);
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      try {
+        await api('/api/children/' + id + '/app-order', { method: 'POST', body: JSON.stringify({ order }) });
+        await refreshAll(); await openChild(id);
+      } catch (err) { showError(err.message); }
+    });
+  });
+  // Same drag-to-reorder for the Per-app rules list (Shaun,
+  // 2026-12-06). It shares the one saved order with the Today list,
+  // so moving an app here moves it there too. The saved order is the
+  // full app list, so apps that only have usage and no rule keep
+  // their place as well.
+  const ruleRows = [...$('childDetail').querySelectorAll('[data-rule-app]')];
+  let draggedRule = null;
+  ruleRows.forEach((row) => {
+    row.addEventListener('dragstart', (e) => {
+      draggedRule = row.dataset.ruleApp;
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', draggedRule); } catch { /* older browser */ }
+    });
+    row.addEventListener('dragend', () => { row.classList.remove('dragging'); draggedRule = null; });
+    row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drag-over'); });
+    row.addEventListener('dragleave', () => { row.classList.remove('drag-over'); });
+    row.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      row.classList.remove('drag-over');
+      const targetApp = row.dataset.ruleApp;
+      if (!draggedRule || draggedRule === targetApp) return;
+      const order = detail.usageToday.map((u) => u.appName);
+      rules.forEach((r) => {
+        const n = r.appName || r.appToken || r.androidPackage;
+        if (n && !order.includes(n)) order.push(n);
+      });
+      const from = order.indexOf(draggedRule);
+      const to = order.indexOf(targetApp);
+      if (from === -1 || to === -1) return;
       order.splice(to, 0, order.splice(from, 1)[0]);
       try {
         await api('/api/children/' + id + '/app-order', { method: 'POST', body: JSON.stringify({ order }) });
