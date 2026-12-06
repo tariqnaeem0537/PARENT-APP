@@ -216,6 +216,22 @@ app.get('/api/children/:id', requireParent, (req, res) => {
   const usageRows = db.prepare(
     'SELECT * FROM usage_daily WHERE child_id = ? AND date = ? ORDER BY minutes_today DESC',
   ).all(child.id, todayStr());
+  // An app added under Per-app rules must also show in the Today list
+  // (Shaun, 2026-12-06): it has a rule but no usage row yet, so merge
+  // it in at 0 minutes used with the rule's limit. Blocked apps are
+  // left out — Remove is meant to take an app off this list.
+  const ruleRows = db.prepare(
+    'SELECT * FROM rules WHERE child_id = ? AND app_name IS NOT NULL AND blocked = 0',
+  ).all(child.id);
+  const seenApps = new Set(usageRows.map((u) => u.app_name));
+  for (const r of ruleRows) {
+    if (seenApps.has(r.app_name)) continue;
+    usageRows.push({
+      app_name: r.app_name, category: '', minutes_today: 0,
+      limit_minutes: r.limit_minutes, last_used: null,
+    });
+  }
+  usageRows.sort((a, b) => b.minutes_today - a.minutes_today);
   const totalToday = usageRows.reduce((s, u) => s + u.minutes_today, 0);
   const latestArrival = db.prepare(
     `SELECT a.*, p.name AS place_name, p.address AS place_address
