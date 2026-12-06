@@ -35,8 +35,12 @@ label input { display:block; width:100%; margin-top:.25rem; }
 .row { display:flex; justify-content:space-between; gap:1rem; align-items:center; padding:.5rem 0; border-bottom:1px solid var(--line); }
 .row:last-child { border-bottom:0; }
 /* Today app list: Actual and Allowed each sit directly above their
-   number, with the − / + / Remove buttons in their own column. */
-.app-row { display:grid; grid-template-columns: minmax(0, 1fr) 85px 85px auto; align-items:center; }
+   number, with the − / + / Remove buttons in their own column.
+   All four columns are fixed widths (except the app name), so the
+   heading row lines up with the rows below it — the heading's empty
+   buttons column is the same width as the real buttons, otherwise
+   the headings shift across and sit over the wrong numbers. */
+.app-row { display:grid; grid-template-columns: minmax(0, 1fr) 85px 85px 215px; align-items:center; }
 .app-num { text-align:right; white-space:nowrap; }
 .app-btns { display:flex; gap:.3rem; align-items:center; }
 .muted { color:var(--muted); }
