@@ -833,6 +833,22 @@ app.post('/api/children/:id/usage/limit', requireParent, (req, res) => {
   res.json({ ok: true, childId: found.child.id, appName, limitMinutes });
 });
 
+// Reset a child's limits to sensible defaults (Shaun, 2026-12-06):
+// daily limit back to 180 minutes (3 hours), YouTube allowed 60
+// minutes, every other app unlimited and unblocked. Today's usage
+// figures are left alone — only the limits are reset.
+app.post('/api/children/:id/usage/reset-limits', requireParent, (req, res) => {
+  const found = childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const childId = found.child.id;
+  db.prepare('UPDATE children SET daily_limit_minutes = 180 WHERE id = ?').run(childId);
+  db.prepare("UPDATE usage_daily SET limit_minutes = CASE WHEN app_name = 'YouTube' THEN 60 ELSE NULL END WHERE child_id = ? AND date = ?")
+    .run(childId, todayStr());
+  db.prepare("UPDATE rules SET limit_minutes = CASE WHEN app_name = 'YouTube' THEN 60 ELSE NULL END, blocked = 0 WHERE child_id = ?")
+    .run(childId);
+  res.json({ ok: true, childId, dailyLimitMinutes: 180, youTubeLimitMinutes: 60 });
+});
+
 // ---------------------------------------------------------------- pairing
 // Server generates the code and stores ONLY its SHA-256 hash — never the
 // plain code. 10-minute expiry, 3 attempts, single-use (src/pairing/).

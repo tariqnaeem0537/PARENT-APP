@@ -145,11 +145,12 @@ async function openChild(id) {
   const unread = messages.filter((m) => m.status !== 'read');
   $('childDetail').innerHTML = `
     <div class="card">
-      <h3>${esc(detail.name)} — today</h3>
+      <h3>${esc(detail.name)} — today <button id="resetLimits" class="secondary" title="Reset limits to defaults" style="padding:.2rem .6rem">Reset limits</button></h3>
       ${detail.paired ? '' : `<p><span class="pill grey">Not paired yet</span> ${esc(detail.name)}'s phone isn't paired yet, so there is no screen time, no safe places and no arrivals to show. Pair it from the <strong>Setup</strong> tab — once it is paired, this page fills in exactly like Mia's and Jack's.</p>`}
-      <p><strong>${detail.totalMinutesToday} min</strong> of ${detail.dailyLimitMinutes} min limit</p>
+      <p><strong>${detail.totalMinutesToday} min used</strong> of ${detail.dailyLimitMinutes} min allowed today</p>
+      <div class="row muted" style="font-size:.85rem;border-bottom:1px solid var(--border)"><span>App</span><span>Actual&nbsp;&nbsp;/&nbsp;&nbsp;Allowed</span></div>
       ${detail.usageToday.map((u) => `<div class="row"><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span>${u.minutesToday} min${u.limitMinutes != null ? ' / ' + u.limitMinutes + ' min' : ' · no limit'} <button data-limit-app="${esc(u.appName)}" data-limit-delta="-5" class="secondary" title="Allow 5 minutes less">−</button> <button data-limit-app="${esc(u.appName)}" data-limit-delta="5" class="secondary" title="Allow 5 minutes more">+</button> <button data-remove-app="${esc(u.appName)}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
-      <p class="hint">+ and − change the time allowed on that app by 5 minutes. Remove takes the app off ${esc(detail.name)}'s list and blocks it. You can unblock it again under Per-app rules below.</p>
+      <p class="hint">+ and − change the time allowed on that app by 5 minutes. Reset limits puts the daily limit back to 180 minutes (3 hours), YouTube to 60 minutes allowed, and every other app back to unlimited. Remove takes the app off ${esc(detail.name)}'s list and blocks it. You can unblock it again under Per-app rules below.</p>
       <p class="muted">Last 7 days: ${week.map((d) => `${d.date.slice(5)}: ${d.totalMinutes}m`).join(' · ') || '—'}</p>
       <h4>Controls</h4>
       <label class="toggle-label"><input type="checkbox" id="internetToggle" ${detail.internetOn ? 'checked' : ''}> Internet browsing on</label>
@@ -207,6 +208,13 @@ async function openChild(id) {
       downtimeStart: $('downStart').value, downtimeEnd: $('downEnd').value,
     }) });
     await refreshAll(); await openChild(id);
+  };
+  $('resetLimits').onclick = async () => {
+    if (!confirm(`Reset ${detail.name}'s limits? Daily limit back to 180 minutes (3 hours), YouTube to 60 minutes allowed, and every other app back to unlimited and unblocked. Today's usage stays as it is.`)) return;
+    try {
+      await api('/api/children/' + id + '/usage/reset-limits', { method: 'POST' });
+      await refreshAll(); await openChild(id);
+    } catch (err) { showError(err.message); }
   };
   $('childDetail').querySelectorAll('[data-limit-app]').forEach((b) => {
     b.onclick = async () => {

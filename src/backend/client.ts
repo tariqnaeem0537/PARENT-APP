@@ -276,6 +276,13 @@ export async function setAppLimit(childId: string, appName: string, limitMinutes
   return post(`/api/children/${childId}/usage/limit`, { appName, limitMinutes });
 }
 
+export async function resetLimits(childId: string): Promise<{ ok: boolean; dailyLimitMinutes: number; youTubeLimitMinutes: number }> {
+  // Reset limits button: daily limit back to 180 minutes (3 hours),
+  // YouTube to 60 minutes allowed, every other app unlimited and
+  // unblocked. Today's usage figures are left alone.
+  return post(`/api/children/${childId}/usage/reset-limits`, {});
+}
+
 // ---------------------------------------------------------------- usage
 export async function usageToday(childId: string, date?: string): Promise<{
   date: string; totalMinutes: number;
