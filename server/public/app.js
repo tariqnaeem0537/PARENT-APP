@@ -183,13 +183,16 @@ async function openChild(id) {
         <input id="placeName" placeholder="Place name, e.g. Home" style="width:160px">
         <input id="placeAddress" placeholder="Street address, e.g. 12 Smith St, Melbourne" style="flex:1;min-width:220px">
         <button id="lookupAddress" class="secondary" type="button">Look up address</button>
-        <input id="placeRadius" type="number" min="10" placeholder="Radius (m)" value="100" style="width:110px">
+        <label style="display:flex;flex-direction:column;gap:.15rem;font-size:.85rem;color:var(--muted)">Arrival radius (metres)
+          <input id="placeRadius" type="number" min="10" value="100" style="width:130px">
+        </label>
         <button id="savePlace">Add place</button>
       </div>
+      <p class="hint">Arrival radius is how close ${esc(detail.name)} needs to be to the address before it counts as arrived — 100 metres is about a street block. Use a bigger number for a large place like a school with big grounds, a smaller one if they need to be right at the address.</p>
       <p class="hint">Safe places are street addresses only — no map coordinates. Type an address and tap “Look up address” to check it on Google Maps. ${esc(detail.name)} can see these places in their app, but cannot add, change or delete them — only a parent can.</p>
       ${detail.latestArrival ? `<p><span class="pill green">Arrived</span> ${esc(detail.latestArrival.placeName)} · ${esc(detail.latestArrival.placeAddress)} · ${new Date(detail.latestArrival.arrivedAt).toLocaleString()}</p>` : ''}
       ${childArrivals.map((a) => `<div class="row"><span><span class="pill green">Arrived</span> ${esc(a.placeName)}</span><span class="muted">${esc(a.placeAddress)} · ${new Date(a.arrivedAt).toLocaleString()}</span></div>`).join('') || '<p class="muted">No arrivals yet — when ' + esc(detail.name) + ' gets to a safe place, you will be notified here.</p>'}
-      ${places.map((p) => `<div class="row"><span>${esc(p.name)}<br><span class="muted">${esc(p.address || '')}</span></span><span class="muted">${p.radiusMetres}m <button data-test-arrival="${p.id}" class="secondary">Test arrival</button> <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
+      ${places.map((p) => `<div class="row"><span>${esc(p.name)}<br><span class="muted">${esc(p.address || '')}</span></span><span class="muted">arrives within ${p.radiusMetres}m <button data-test-arrival="${p.id}" class="secondary">Test arrival</button> <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
       <p><button class="danger" id="removeChild">Remove this child</button></p>
     </div>`;
   $('internetToggle').onchange = async (e) => {
