@@ -18,7 +18,9 @@ label { display:block; margin:.5rem 0; }
 label input { display:block; width:100%; margin-top:.25rem; }
 .toggle-label { display:inline-flex; align-items:center; gap:.4rem; }
 .toggle-label input { display:inline-block; width:auto; margin:0; }
-.inline-form { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+.inline-form { display:flex; gap:.5rem; flex-wrap:wrap; align-items:flex-end; }
+.inline-form .field { display:flex; flex-direction:column; gap:.25rem; margin:0; font-size:.85rem; font-weight:600; color:var(--muted); }
+.inline-form .field input, .inline-form .field select { font-weight:400; color:var(--ink); }
 .error { background:#fee2e2; color:#991b1b; padding:.75rem 1rem; border-radius:8px; }
 .hint { color:var(--muted); font-size:.9rem; }
 .tabs { display:flex; gap:.5rem; margin:1rem 0; flex-wrap:wrap; }

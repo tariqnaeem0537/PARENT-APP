@@ -47,15 +47,16 @@
       <div class="card">
         <h3>Add a child</h3>
         <form id="addChildForm" class="inline-form">
-          <input id="childName" placeholder="Name" required>
-          <input id="childAge" type="number" min="4" max="17" placeholder="Age" required>
-          <select id="childDevice">
+          <label class="field">Name<input id="childName" placeholder="e.g. Tariq" required></label>
+          <label class="field">Age<input id="childAge" type="number" min="4" max="17" placeholder="e.g. 12" required></label>
+          <label class="field">Device<select id="childDevice">
             <option>iPhone</option><option>iPad</option>
             <option>Android phone</option><option>Android tablet</option>
-          </select>
-          <input id="childLimit" type="number" min="30" max="600" placeholder="Daily limit (min)" value="180">
+          </select></label>
+          <label class="field">Daily limit (minutes)<input id="childLimit" type="number" min="30" max="600" placeholder="e.g. 180" value="180"></label>
           <button type="submit">Add a child</button>
         </form>
+        <p class="hint">Daily limit is how many minutes of screen time the child gets each day — e.g. 180 is 3 hours.</p>
       </div>
       <div id="childDetail"></div>
     </section>
