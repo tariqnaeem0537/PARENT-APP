@@ -166,6 +166,32 @@ export async function acknowledgeAlert(id: string): Promise<WatchWordAlert> {
   return post(`/api/alerts/${id}/acknowledge`);
 }
 
+// ---------------------------------------------------------------- parent messages
+// Parent-written messages to a child. Status: sent -> delivered -> read.
+// The child's app fetches them (marks delivered) and the child tapping
+// "Got it" marks them read — that tap is the read receipt.
+export interface ParentMessage {
+  id: string; childId: string; text: string; status: 'sent' | 'delivered' | 'read';
+  createdAt: string; deliveredAt: string | null; readAt: string | null;
+}
+
+export async function sendMessage(childId: string, text: string): Promise<ParentMessage> {
+  return post(`/api/children/${childId}/messages`, { text });
+}
+
+export async function listMessages(childId: string): Promise<ParentMessage[]> {
+  return get(`/api/children/${childId}/messages`);
+}
+
+/** Child side: fetch my messages (marks them delivered). Uses the device token. */
+export async function fetchMyMessages(): Promise<ParentMessage[]> {
+  return get('/api/child/messages');
+}
+
+export async function markMessageRead(childId: string, messageId: string): Promise<ParentMessage> {
+  return post(`/api/children/${childId}/messages/${messageId}/read`);
+}
+
 // ---------------------------------------------------------------- watch words
 export async function listWatchWords(): Promise<WatchWordRow[]> {
   return get('/api/watch-words');

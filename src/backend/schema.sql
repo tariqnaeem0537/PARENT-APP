@@ -89,6 +89,20 @@ create table if not exists watch_words (
   enabled boolean not null default true
 );
 
+-- Parent-to-child messages: written BY the parent, so they store the
+-- parent's text. Status: sent -> delivered -> read ("Got it" tap).
+-- This is not reading a child's messages; alerts still have no text.
+create table if not exists messages (
+  id uuid primary key default gen_random_uuid(),
+  child_id uuid not null references children(id) on delete cascade,
+  family_id uuid not null references families(id) on delete cascade,
+  text text not null check (char_length(text) <= 500),
+  status text not null default 'sent' check (status in ('sent','delivered','read')),
+  created_at timestamptz default now(),
+  delivered_at timestamptz,
+  read_at timestamptz
+);
+
 -- Enable RLS on every table (policies to be added at first build):
 alter table families enable row level security;
 alter table children enable row level security;
@@ -98,3 +112,4 @@ alter table alerts enable row level security;
 alter table places enable row level security;
 alter table locations enable row level security;
 alter table watch_words enable row level security;
+alter table messages enable row level security;

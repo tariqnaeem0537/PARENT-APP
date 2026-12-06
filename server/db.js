@@ -152,6 +152,26 @@ CREATE TABLE IF NOT EXISTS usage_daily (
   UNIQUE (child_id, date, app_name)
 );
 
+-- MESSAGES: parent-to-child messages (Shaun, 2026-12-06).
+-- These are WRITTEN BY THE PARENT, so they store the parent's text —
+-- that is not the same as reading a child's messages. The privacy rule
+-- for ALERTS still stands: alerts never store message text, sender or
+-- recipient. A parent message is sent, then delivered to the child's
+-- phone, then read when the child taps "Got it" in the child app.
+-- Status: sent -> delivered -> read, with a timestamp at each step.
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'sent' CHECK (status IN ('sent','delivered','read')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  delivered_at TEXT,
+  read_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_child ON messages(child_id, created_at);
+
 CREATE INDEX IF NOT EXISTS idx_children_family ON children(family_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_child ON alerts(child_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_locations_child ON locations(child_id, recorded_at);

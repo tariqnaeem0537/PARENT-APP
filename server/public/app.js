@@ -122,8 +122,12 @@ function renderChildren() {
       <p>Internet browsing: <strong>${c.internetOn ? 'On' : 'Blocked'}</strong></p>
       <p class="muted">Downtime ${esc(c.downtimeStart)}–${esc(c.downtimeEnd)}</p>
       <button data-open="${c.id}">Open ${esc(c.name)}</button>
+      <button data-message="${c.id}" class="secondary">Message ${esc(c.name)}</button>
     </div>`).join('');
   grid.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => openChild(b.dataset.open); });
+  grid.querySelectorAll('[data-message]').forEach((b) => {
+    b.onclick = async () => { await openChild(b.dataset.message); $('messageText').focus(); $('messageText').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  });
 }
 
 async function openChild(id) {
@@ -132,6 +136,8 @@ async function openChild(id) {
   const places = await api('/api/children/' + id + '/places');
   const rules = await api('/api/children/' + id + '/rules');
   const week = await api('/api/children/' + id + '/usage/week');
+  const messages = await api('/api/children/' + id + '/messages');
+  const unread = messages.filter((m) => m.status !== 'read');
   $('childDetail').innerHTML = `
     <div class="card">
       <h3>${esc(detail.name)} — today</h3>
@@ -154,6 +160,19 @@ async function openChild(id) {
         <button id="saveRule">Add rule</button>
       </div>
       ${rules.map((r) => `<div class="row"><span>${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}</span><span>${r.limitMinutes ? r.limitMinutes + ' min' : ''} ${r.blocked ? '· Blocked' : ''} <button data-block-rule="${r.id}" class="secondary">${r.blocked ? 'Unblock' : 'Block'}</button> <button data-del-rule="${r.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No per-app rules yet.</p>'}
+      <h4>Message ${esc(detail.name)}</h4>
+      <p class="hint">Your message goes to ${esc(detail.name)}'s phone. On iPhone it arrives as a loud notification; on Android it can pop up over what they are doing. You will see Sent, then Delivered, then Read once they tap “Got it”.</p>
+      <div class="inline-form">
+        <input id="messageText" placeholder="Type a message to ${esc(detail.name)}…" maxlength="500" style="flex:1;min-width:220px">
+        <button id="sendMessage">Send message</button>
+      </div>
+      ${unread.length ? `<div class="card" style="background:#fdf8ef;border-color:var(--teal)">
+        <p class="hint" style="margin-top:0">Demo preview — this is what ${esc(detail.name)} sees on their phone:</p>
+        <p style="font-size:1.2rem;margin:.5rem 0">“${esc(unread[unread.length - 1].text)}”</p>
+        <button data-got-it="${unread[unread.length - 1].id}">Got it</button>
+        <p class="hint">Demo only: tapping “Got it” here marks the message Read, as the child tapping it on their phone would. On a real phone the child sees this full-screen in the app, or as a notification if they are in another app.</p>
+      </div>` : ''}
+      ${messages.map((m) => `<div class="row"><span>“${esc(m.text)}”</span><span><span class="pill ${m.status === 'read' ? 'green' : m.status === 'delivered' ? 'amber' : 'grey'}">${m.status === 'read' ? 'Read' : m.status === 'delivered' ? 'Delivered' : 'Sent'}</span> <span class="muted">${new Date(m.readAt || m.deliveredAt || m.createdAt).toLocaleString()}</span></span></div>`).join('') || '<p class="muted">No messages sent yet.</p>'}
       <h4>Location &amp; safe places</h4>
       <p>${detail.latestLocation ? `Last seen: ${detail.latestLocation.latitude.toFixed(4)}, ${detail.latestLocation.longitude.toFixed(4)} at ${new Date(detail.latestLocation.recordedAt).toLocaleString()}` : 'No location yet.'}</p>
       ${places.map((p) => `<div class="row"><span>${esc(p.name)}</span><span class="muted">${p.latitude}, ${p.longitude} · ${p.radiusMetres}m</span></div>`).join('')}
@@ -191,6 +210,18 @@ async function openChild(id) {
     b.onclick = async () => {
       const rule = rules.find((r) => r.id === b.dataset.blockRule);
       await api('/api/rules/' + b.dataset.blockRule, { method: 'PATCH', body: JSON.stringify({ blocked: !rule.blocked }) });
+      await refreshAll(); await openChild(id);
+    };
+  });
+  $('sendMessage').onclick = async () => {
+    const text = $('messageText').value.trim();
+    if (!text) { showError('Type a message first.'); return; }
+    await api('/api/children/' + id + '/messages', { method: 'POST', body: JSON.stringify({ text }) });
+    await refreshAll(); await openChild(id);
+  };
+  $('childDetail').querySelectorAll('[data-got-it]').forEach((b) => {
+    b.onclick = async () => {
+      await api('/api/children/' + id + '/messages/' + b.dataset.gotIt + '/read', { method: 'POST' });
       await refreshAll(); await openChild(id);
     };
   });

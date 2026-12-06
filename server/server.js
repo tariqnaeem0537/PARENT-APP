@@ -368,6 +368,85 @@ app.post('/api/alerts/:id/acknowledge', requireParent, (req, res) => {
   res.json(rowToAlert(db.prepare('SELECT * FROM alerts WHERE id = ?').get(req.params.id)));
 });
 
+// ---------------------------------------------------------------- messages
+// Parent-to-child messages (Shaun, 2026-12-06). The parent writes the
+// text; the child's phone receives it and the child taps "Got it".
+// Status flow: sent -> delivered -> read. Delivered means the child's
+// phone/app fetched it; read means the child tapped "Got it" — that tap
+// is the read receipt, because merely displaying text cannot prove a
+// child looked at it. On a real iPhone the message arrives as a loud
+// push notification (Apple does not let a third-party app force a
+// full-screen popup over another app); on Android an overlay can show
+// it over whatever the child is doing. The local dashboard shows a
+// labelled demo preview of what the child sees.
+// This is NOT reading the child's messages: alerts still never store
+// message text (see the privacy guard above).
+function rowToMessage(r) {
+  return {
+    id: r.id, childId: r.child_id, text: r.text, status: r.status,
+    createdAt: r.created_at, deliveredAt: r.delivered_at, readAt: r.read_at,
+  };
+}
+
+app.post('/api/children/:id/messages', requireParent, (req, res) => {
+  const found = childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const text = String((req.body || {}).text || '').trim();
+  if (!text) return sendErr(res, 400, 'Type a message first.');
+  if (text.length > 500) return sendErr(res, 400, 'Messages are limited to 500 characters.');
+  const id = uid();
+  db.prepare(
+    'INSERT INTO messages (id, child_id, family_id, text, status) VALUES (?, ?, ?, ?, ?)',
+  ).run(id, found.child.id, found.family.id, text, 'sent');
+  res.status(201).json(rowToMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(id)));
+});
+
+app.get('/api/children/:id/messages', requireParent, (req, res) => {
+  const found = childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const rows = db.prepare('SELECT * FROM messages WHERE child_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(found.child.id);
+  res.json(rows.map(rowToMessage));
+});
+
+// The child's phone fetches its messages with its device token.
+// Fetching marks them delivered (the phone has them now).
+app.get('/api/child/messages', (req, res) => {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const device = childFromDeviceToken(token);
+  if (!device) return sendErr(res, 401, 'A paired child device token is required.');
+  db.prepare("UPDATE messages SET status = 'delivered', delivered_at = COALESCE(delivered_at, datetime('now')) WHERE child_id = ? AND status = 'sent'")
+    .run(device.child_id);
+  const rows = db.prepare('SELECT * FROM messages WHERE child_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(device.child_id);
+  res.json(rows.map(rowToMessage));
+});
+
+// Mark a message read ("Got it"). A paired child device token is the
+// real path; a parent token is accepted only for the dashboard's
+// labelled demo preview, where the parent taps "Got it" as the child.
+app.post('/api/children/:id/messages/:mid/read', (req, res) => {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const parent = parentFromToken(token);
+  const device = childFromDeviceToken(token);
+  let childId = null;
+  if (parent) {
+    const found = childInFamily({ parent }, req.params.id);
+    if (!found) return sendErr(res, 404, 'Child not found.');
+    childId = found.child.id;
+  } else if (device) {
+    if (device.child_id !== req.params.id) return sendErr(res, 403, 'A device token can only read its own messages.');
+    childId = device.child_id;
+  } else {
+    return sendErr(res, 401, 'Not signed in.');
+  }
+  const row = db.prepare('SELECT * FROM messages WHERE id = ? AND child_id = ?').get(req.params.mid, childId);
+  if (!row) return sendErr(res, 404, 'Message not found.');
+  db.prepare("UPDATE messages SET status = 'read', delivered_at = COALESCE(delivered_at, datetime('now')), read_at = datetime('now') WHERE id = ?")
+    .run(req.params.mid);
+  res.json(rowToMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(req.params.mid)));
+});
+
 // ---------------------------------------------------------------- watch words
 app.get('/api/watch-words', requireParent, (req, res) => {
   const family = familyFor(req);
