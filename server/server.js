@@ -784,6 +784,29 @@ app.post('/api/children/:id/usage', (req, res) => {
   res.status(201).json({ ok: true, childId: req.params.id, date: day, appName, minutesToday });
 });
 
+// Remove an app from a child's Today list (Shaun, 2026-12-06): the
+// parent taps Remove next to an app, today's usage row for it is
+// deleted so it leaves the list, and a per-app rule is created (or
+// updated) blocking that app, so it stays off. The parent can unblock
+// it later under Per-app rules.
+app.post('/api/children/:id/usage/remove', requireParent, (req, res) => {
+  const found = childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const { appName } = req.body || {};
+  if (!appName) return sendErr(res, 400, 'An app name is required.');
+  db.prepare('DELETE FROM usage_daily WHERE child_id = ? AND date = ? AND app_name = ?')
+    .run(found.child.id, todayStr(), appName);
+  const existing = db.prepare('SELECT * FROM rules WHERE child_id = ? AND app_name = ?').get(found.child.id, appName);
+  if (existing) {
+    db.prepare("UPDATE rules SET blocked = 1, updated_at = datetime('now') WHERE id = ?").run(existing.id);
+  } else {
+    db.prepare(
+      'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, NULL, NULL, ?, NULL, 1)',
+    ).run(uid(), found.child.id, appName);
+  }
+  res.json({ ok: true, childId: found.child.id, appName, blocked: true });
+});
+
 // ---------------------------------------------------------------- pairing
 // Server generates the code and stores ONLY its SHA-256 hash — never the
 // plain code. 10-minute expiry, 3 attempts, single-use (src/pairing/).

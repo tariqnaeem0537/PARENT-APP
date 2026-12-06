@@ -148,7 +148,8 @@ async function openChild(id) {
       <h3>${esc(detail.name)} — today</h3>
       ${detail.paired ? '' : `<p><span class="pill grey">Not paired yet</span> ${esc(detail.name)}'s phone isn't paired yet, so there is no screen time, no safe places and no arrivals to show. Pair it from the <strong>Setup</strong> tab — once it is paired, this page fills in exactly like Mia's and Jack's.</p>`}
       <p><strong>${detail.totalMinutesToday} min</strong> of ${detail.dailyLimitMinutes} min limit</p>
-      ${detail.usageToday.map((u) => `<div class="row"><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span>${u.minutesToday} min${u.limitMinutes ? ' / ' + u.limitMinutes + ' min' : ''}</span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
+      ${detail.usageToday.map((u) => `<div class="row"><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span>${u.minutesToday} min${u.limitMinutes ? ' / ' + u.limitMinutes + ' min' : ''} <button data-remove-app="${esc(u.appName)}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
+      <p class="hint">Remove takes the app off ${esc(detail.name)}'s list and blocks it. You can unblock it again under Per-app rules below.</p>
       <p class="muted">Last 7 days: ${week.map((d) => `${d.date.slice(5)}: ${d.totalMinutes}m`).join(' · ') || '—'}</p>
       <h4>Controls</h4>
       <label class="toggle-label"><input type="checkbox" id="internetToggle" ${detail.internetOn ? 'checked' : ''}> Internet browsing on</label>
@@ -207,6 +208,16 @@ async function openChild(id) {
     }) });
     await refreshAll(); await openChild(id);
   };
+  $('childDetail').querySelectorAll('[data-remove-app]').forEach((b) => {
+    b.onclick = async () => {
+      const appName = b.dataset.removeApp;
+      if (!confirm(`Remove ${appName} for ${detail.name}? It will leave today's list and be blocked. You can unblock it later under Per-app rules.`)) return;
+      try {
+        await api('/api/children/' + id + '/usage/remove', { method: 'POST', body: JSON.stringify({ appName }) });
+        await refreshAll(); await openChild(id);
+      } catch (err) { showError(err.message); }
+    };
+  });
   $('addRuleBtn').onclick = () => { $('addRuleForm').hidden = !$('addRuleForm').hidden; $('ruleAppName').focus(); };
   $('saveRule').onclick = async () => {
     const appName = $('ruleAppName').value.trim();
