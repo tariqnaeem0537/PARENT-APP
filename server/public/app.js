@@ -237,9 +237,14 @@ function renderAlerts() {
 }
 
 // --- watch words ---
+let wordSearch = '';
 function renderWords() {
+  const q = wordSearch.trim().toLowerCase();
+  const shown = q ? words.filter((w) => [w.word, w.groupId, w.tier].join(' ').toLowerCase().includes(q)) : words;
+  const countEl = $('wordSearchCount');
+  if (countEl) countEl.textContent = q ? `Showing ${shown.length} of ${words.length} words matching “${wordSearch.trim()}”.` : `${words.length} words in the library.`;
   const groups = {};
-  for (const w of words) { (groups[w.groupId] = groups[w.groupId] || []).push(w); }
+  for (const w of shown) { (groups[w.groupId] = groups[w.groupId] || []).push(w); }
   $('wordsList').innerHTML = Object.entries(groups).map(([g, list]) => `
     <div class="card word-group"><h3>${esc(g)}</h3>
       ${list.map((w) => `<div class="row">
@@ -248,7 +253,7 @@ function renderWords() {
           <button data-toggle-word="${w.id}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
           <button data-del-word="${w.id}" class="danger">Remove</button>
         </span></div>`).join('')}
-    </div>`).join('') || '<p>No watch words yet.</p>';
+    </div>`).join('') || (wordSearch.trim() ? `<p>No watch words match “${esc(wordSearch.trim())}”. Try a shorter word, or clear the search.</p>` : '<p>No watch words yet.</p>');
   $('wordsList').querySelectorAll('[data-toggle-word]').forEach((b) => {
     b.onclick = async () => {
       const w = words.find((x) => x.id === b.dataset.toggleWord);
@@ -263,6 +268,10 @@ function renderWords() {
       await refreshAll();
     };
   });
+}
+const wordSearchInput = $('wordSearch');
+if (wordSearchInput) {
+  wordSearchInput.oninput = () => { wordSearch = wordSearchInput.value; renderWords(); };
 }
 $('addWordForm').onsubmit = async (e) => {
   e.preventDefault();
