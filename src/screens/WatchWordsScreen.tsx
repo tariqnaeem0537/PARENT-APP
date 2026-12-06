@@ -9,6 +9,7 @@ export function WatchWordsScreen({ state }: { state: WatchWordState }) {
   return (
     <ScrollView>
       <Text>Watch words</Text>
+      <Text>Confidential — only you can see this list. Your child cannot see these words.</Text>
       <Text>These are the automatic defaults. Add or remove any word — defaults included. Restore defaults any time.</Text>
       {WATCH_WORD_GROUPS.map((g) => (
         <View key={g.id}>
