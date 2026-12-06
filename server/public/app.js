@@ -146,6 +146,7 @@ async function openChild(id) {
   $('childDetail').innerHTML = `
     <div class="card">
       <h3>${esc(detail.name)} — today</h3>
+      ${detail.paired ? '' : `<p><span class="pill grey">Not paired yet</span> ${esc(detail.name)}'s phone isn't paired yet, so there is no screen time, no safe places and no arrivals to show. Pair it from the <strong>Setup</strong> tab — once it is paired, this page fills in exactly like Mia's and Jack's.</p>`}
       <p><strong>${detail.totalMinutesToday} min</strong> of ${detail.dailyLimitMinutes} min limit</p>
       ${detail.usageToday.map((u) => `<div class="row"><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span>${u.minutesToday} min${u.limitMinutes ? ' / ' + u.limitMinutes + ' min' : ''}</span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
       <p class="muted">Last 7 days: ${week.map((d) => `${d.date.slice(5)}: ${d.totalMinutes}m`).join(' · ') || '—'}</p>
