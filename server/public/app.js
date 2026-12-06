@@ -145,7 +145,15 @@ async function openChild(id) {
   const unread = messages.filter((m) => m.status !== 'read');
   $('childDetail').innerHTML = `
     <div class="card">
-      <h3>${esc(detail.name)} — today <button id="resetLimits" class="secondary" title="Reset limits to defaults" style="padding:.2rem .6rem">Reset limits</button></h3>
+      <div class="collapse-head"><button class="collapse-toggle" data-collapse="today" title="Collapse this section">▾</button><h3>${esc(detail.name)} — today</h3><button id="resetLimits" class="secondary" title="Reset limits to defaults" style="padding:.2rem .6rem">Reset limits</button><button id="editChildBtn" class="secondary" style="padding:.2rem .6rem">Edit</button></div>
+      <div id="editChildForm" class="inline-form" hidden>
+        <label class="field">Name<input id="editChildName" value="${esc(detail.name)}"></label>
+        <label class="field">Age<input id="editChildAge" type="number" min="4" max="17" value="${detail.age}"></label>
+        <label class="field">Device<select id="editChildDevice">${['iPhone', 'iPad', 'Android phone', 'Android tablet'].map((d) => `<option${d === detail.device ? ' selected' : ''}>${d}</option>`).join('')}</select></label>
+        <label class="field">Daily limit (minutes)<input id="editChildLimit" type="number" min="30" max="600" value="${detail.dailyLimitMinutes}"></label>
+        <button id="saveChildEdit">Save</button><button id="cancelChildEdit" class="secondary" type="button">Cancel</button>
+      </div>
+      <div class="collapse-body" data-body="today">
       ${detail.paired ? '' : `<p><span class="pill grey">Not paired yet</span> ${esc(detail.name)}'s phone isn't paired yet, so there is no screen time, no safe places and no arrivals to show. Pair it from the <strong>Setup</strong> tab — once it is paired, this page fills in exactly like Mia's and Jack's.</p>`}
       <p><strong>${detail.totalMinutesToday} min used</strong> of ${detail.dailyLimitMinutes} min allowed today</p>
       <div class="row app-row muted" style="font-size:.85rem;border-bottom:1px solid var(--line)"><span></span><span>App</span><span class="app-num">Actual</span><span class="app-num">Allowed</span><span></span></div>
@@ -153,7 +161,9 @@ async function openChild(id) {
       <p class="hint">Hold the <strong>⠿</strong> handle next to an app and drag it up or down to put the apps in whatever order you want — the order is saved.</p>
       <p class="hint">+ and − change the time allowed on that app by 5 minutes. Reset limits puts the daily limit back to 180 minutes (3 hours), YouTube to 60 minutes allowed, and every other app back to unlimited. Remove takes the app off this list and off Per-app rules as well. To block an app without removing it, use Block under Per-app rules below.</p>
       <p class="muted">Last 7 days: ${week.map((d) => `${d.date.slice(5)}: ${d.totalMinutes}m`).join(' · ') || '—'}</p>
-      <h4>Controls</h4>
+      </div>
+      <div class="collapse-head"><button class="collapse-toggle" data-collapse="controls" title="Collapse this section">▾</button><h4>Controls</h4></div>
+      <div class="collapse-body" data-body="controls">
       <label class="toggle-label"><input type="checkbox" id="internetToggle" ${detail.internetOn ? 'checked' : ''}> Internet browsing on</label>
       <p class="hint">Parent can block browsing and set downtime remotely. This is not a system-wide internet kill switch — ${esc(detail.name)}'s phone enforces the rule on itself.</p>
       <div class="inline-form">
@@ -161,7 +171,9 @@ async function openChild(id) {
         <label>Downtime <input id="downStart" type="time" value="${detail.downtimeStart}"> – <input id="downEnd" type="time" value="${detail.downtimeEnd}"></label>
         <button id="saveControls">Save controls</button>
       </div>
-      <h4>Per-app rules <button id="addRuleBtn" class="secondary" title="Add an app rule" style="padding:.2rem .6rem">+</button></h4>
+      </div>
+      <div class="collapse-head"><button class="collapse-toggle" data-collapse="rules" title="Collapse this section">▾</button><h4>Per-app rules</h4><button id="addRuleBtn" class="secondary" title="Add an app rule" style="padding:.2rem .6rem">+</button></div>
+      <div class="collapse-body" data-body="rules">
       <div id="addRuleForm" class="inline-form" hidden>
         <input id="ruleAppName" placeholder="App name, e.g. TikTok" style="width:180px">
         <input id="ruleLimit" type="number" min="0" placeholder="Limit (min)" style="width:110px">
@@ -170,7 +182,9 @@ async function openChild(id) {
       </div>
       ${rules.map((r) => `<div class="row" draggable="true" data-rule-app="${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}"><span><span class="drag-handle" title="Hold and drag to move this app up or down">⠿</span> ${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}</span><span>${r.limitMinutes ? r.limitMinutes + ' min' : ''} ${r.blocked ? '· Blocked' : ''} <button data-block-rule="${r.id}" class="secondary">${r.blocked ? 'Unblock' : 'Block'}</button> <button data-del-rule="${r.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No per-app rules yet.</p>'}
       <p class="hint">Hold the <strong>⠿</strong> handle next to an app and drag it up or down — same order as the Today list above.</p>
-      <h4>Message ${esc(detail.name)}</h4>
+      </div>
+      <div class="collapse-head"><button class="collapse-toggle" data-collapse="message" title="Collapse this section">▾</button><h4>Message ${esc(detail.name)}</h4></div>
+      <div class="collapse-body" data-body="message">
       <p class="hint">Your message goes to ${esc(detail.name)}'s phone. On iPhone it arrives as a loud notification; on Android it can pop up over what they are doing. You will see Sent, then Delivered, then Read once they tap “Got it”.</p>
       <div class="inline-form">
         <input id="messageText" placeholder="Type a message to ${esc(detail.name)}…" maxlength="500" style="flex:1;min-width:220px">
@@ -183,7 +197,9 @@ async function openChild(id) {
         <p class="hint">Demo only: tapping “Got it” here marks the message Read, as the child tapping it on their phone would. On a real phone the child sees this full-screen in the app, or as a notification if they are in another app.</p>
       </div>` : ''}
       ${messages.map((m) => `<div class="row"><span>“${esc(m.text)}”</span><span><span class="pill ${m.status === 'read' ? 'green' : m.status === 'delivered' ? 'amber' : 'grey'}">${m.status === 'read' ? 'Read' : m.status === 'delivered' ? 'Delivered' : 'Sent'}</span> <span class="muted">${new Date(m.readAt || m.deliveredAt || m.createdAt).toLocaleString()}</span></span></div>`).join('') || '<p class="muted">No messages sent yet.</p>'}
-      <h4>Safe places <button id="addPlaceBtn" class="secondary" title="Add a safe place" style="padding:.2rem .6rem">+</button></h4>
+      </div>
+      <div class="collapse-head"><button class="collapse-toggle" data-collapse="places" title="Collapse this section">▾</button><h4>Safe places</h4><button id="addPlaceBtn" class="secondary" title="Add a safe place" style="padding:.2rem .6rem">+</button></div>
+      <div class="collapse-body" data-body="places">
       <div id="addPlaceForm" class="inline-form" hidden>
         <input id="placeName" placeholder="Place name, e.g. Home" style="width:160px">
         <input id="placeAddress" placeholder="Street address, e.g. 12 Smith St, Melbourne" style="flex:1;min-width:220px">
@@ -197,9 +213,47 @@ async function openChild(id) {
       <p class="hint">Safe places are street addresses only — no map coordinates. Type an address and tap “Look up address” to check it on Google Maps. ${esc(detail.name)} can see these places in their app, but cannot add, change or delete them — only a parent can.</p>
       ${detail.latestArrival ? `<p><span class="pill green">Arrived</span> ${esc(detail.latestArrival.placeName)} · ${esc(detail.latestArrival.placeAddress)} · ${new Date(detail.latestArrival.arrivedAt).toLocaleString()}</p>` : ''}
       ${childArrivals.map((a) => `<div class="row"><span><span class="pill green">Arrived</span> ${esc(a.placeName)}</span><span class="muted">${esc(a.placeAddress)} · ${new Date(a.arrivedAt).toLocaleString()}</span></div>`).join('') || '<p class="muted">No arrivals yet — when ' + esc(detail.name) + ' gets to a safe place, you will be notified here.</p>'}
-      ${places.map((p) => `<div class="row"><span>${esc(p.name)}<br><span class="muted">${esc(p.address || '')}</span></span><span class="muted">arrives within ${p.radiusMetres}m <button data-test-arrival="${p.id}" class="secondary">Test arrival</button> <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
+      ${places.map((p) => `<div class="row" data-place-row="${p.id}"><span>${esc(p.name)}<br><span class="muted">${esc(p.address || '')}</span></span><span class="muted">arrives within ${p.radiusMetres}m <button data-test-arrival="${p.id}" class="secondary">Test arrival</button> <button data-edit-place="${p.id}" class="secondary">Edit</button> <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
+      </div>
       <p><button class="danger" id="removeChild">Remove this child</button></p>
     </div>`;
+  // Collapsible sections (Shaun, 2026-12-06): each section's ▾ / ▸
+  // button opens or closes it, and the choice is remembered on this
+  // device so a collapsed section stays collapsed next time.
+  let collapsedSections = {};
+  try { collapsedSections = JSON.parse(localStorage.getItem('cnc_collapsed') || '{}'); } catch { collapsedSections = {}; }
+  $('childDetail').querySelectorAll('.collapse-toggle').forEach((btn) => {
+    const key = btn.dataset.collapse;
+    const body = $('childDetail').querySelector(`[data-body="${key}"]`);
+    const apply = () => {
+      const collapsed = !!collapsedSections[key];
+      if (body) body.hidden = collapsed;
+      btn.textContent = collapsed ? '▸' : '▾';
+      btn.title = collapsed ? 'Expand this section' : 'Collapse this section';
+    };
+    apply();
+    btn.onclick = () => {
+      collapsedSections[key] = !collapsedSections[key];
+      try { localStorage.setItem('cnc_collapsed', JSON.stringify(collapsedSections)); } catch { /* private mode */ }
+      apply();
+    };
+  });
+  // Edit this child: name, age, device, daily limit — no need to
+  // remove and re-add the child to fix a typo.
+  $('editChildBtn').onclick = () => { $('editChildForm').hidden = !$('editChildForm').hidden; $('editChildName').focus(); };
+  $('cancelChildEdit').onclick = () => { $('editChildForm').hidden = true; };
+  $('saveChildEdit').onclick = async () => {
+    const name = $('editChildName').value.trim();
+    const age = Number($('editChildAge').value);
+    const dailyLimitMinutes = Number($('editChildLimit').value);
+    if (!name) { showError('Give the child a name.'); return; }
+    if (!Number.isInteger(age) || age < 4 || age > 17) { showError('Age must be between 4 and 17.'); return; }
+    if (!Number.isInteger(dailyLimitMinutes) || dailyLimitMinutes < 30) { showError('Daily limit must be 30 minutes or more.'); return; }
+    try {
+      await api('/api/children/' + id, { method: 'PATCH', body: JSON.stringify({ name, age, device: $('editChildDevice').value, dailyLimitMinutes }) });
+      await refreshAll(); await openChild(id);
+    } catch (err) { showError(err.message); }
+  };
   $('internetToggle').onchange = async (e) => {
     await api('/api/children/' + id, { method: 'PATCH', body: JSON.stringify({ internetOn: e.target.checked }) });
     await refreshAll(); await openChild(id);
@@ -373,6 +427,35 @@ async function openChild(id) {
       } catch (err) { showError(err.message); }
     };
   });
+  // Edit a safe place in place: fix a name, address or radius
+  // without deleting the place and losing its arrival history.
+  $('childDetail').querySelectorAll('[data-edit-place]').forEach((b) => {
+    b.onclick = () => {
+      const p = places.find((x) => x.id === b.dataset.editPlace);
+      if (!p) return;
+      const row = $('childDetail').querySelector(`[data-place-row="${p.id}"]`);
+      if (!row) return;
+      row.innerHTML = `<span style="flex:1;min-width:220px">
+          <input id="editPlaceName" value="${esc(p.name)}" style="width:150px">
+          <input id="editPlaceAddress" value="${esc(p.address || '')}" style="flex:1;min-width:220px">
+          <label style="font-size:.85rem;color:var(--muted)">Arrival radius (m) <input id="editPlaceRadius" type="number" min="10" value="${p.radiusMetres}" style="width:80px"></label>
+        </span><span><button id="savePlaceEdit">Save</button> <button id="cancelPlaceEdit" class="secondary" type="button">Cancel</button></span>`;
+      $('cancelPlaceEdit').onclick = async () => { await openChild(id); };
+      $('savePlaceEdit').onclick = async () => {
+        const name = $('editPlaceName').value.trim();
+        const address = $('editPlaceAddress').value.trim();
+        const radiusMetres = Number($('editPlaceRadius').value);
+        if (!name) { showError('Give the place a name.'); return; }
+        if (!address) { showError('Type the street address.'); return; }
+        if (!Number.isInteger(radiusMetres) || radiusMetres < 10) { showError('Arrival radius must be 10 metres or more.'); return; }
+        try {
+          await api('/api/places/' + p.id, { method: 'PATCH', body: JSON.stringify({ name, address, radiusMetres }) });
+          await refreshAll(); await openChild(id);
+        } catch (err) { showError(err.message); }
+      };
+      $('editPlaceName').focus();
+    };
+  });
   $('childDetail').querySelectorAll('[data-del-place]').forEach((b) => {
     b.onclick = async () => {
       if (!confirm('Remove this safe place?')) return;
@@ -446,13 +529,36 @@ function renderWords() {
   for (const w of shown) { (groups[w.groupId] = groups[w.groupId] || []).push(w); }
   $('wordsList').innerHTML = Object.entries(groups).map(([g, list]) => `
     <div class="card word-group"><h3>${esc(g)}</h3>
-      ${list.map((w) => `<div class="row">
+      ${list.map((w) => `<div class="row" data-word-row="${w.id}">
         <span>“${esc(w.word)}” <span class="pill ${w.tier}">${w.tier}</span> ${w.isDefault ? '<span class="pill grey">Default</span>' : '<span class="pill grey">Yours</span>'} ${w.enabled ? '' : '<span class="pill grey">Off</span>'}</span>
         <span>
+          <button data-edit-word="${w.id}" class="secondary">Edit</button>
           <button data-toggle-word="${w.id}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
           <button data-del-word="${w.id}" class="danger">Remove</button>
         </span></div>`).join('')}
     </div>`).join('') || (wordSearch.trim() ? `<p>No watch words match “${esc(wordSearch.trim())}”. Try a shorter word, or clear the search.</p>` : '<p>No watch words yet.</p>');
+  $('wordsList').querySelectorAll('[data-edit-word]').forEach((b) => {
+    b.onclick = () => {
+      const w = words.find((x) => x.id === b.dataset.editWord);
+      if (!w) return;
+      const row = $('wordsList').querySelector(`[data-word-row="${w.id}"]`);
+      if (!row) return;
+      row.innerHTML = `<span style="flex:1"><input id="editWordText" value="${esc(w.word)}" style="width:100%;max-width:320px"></span>
+        <span><button id="saveWordEdit">Save</button> <button id="cancelWordEdit" class="secondary" type="button">Cancel</button></span>`;
+      $('cancelWordEdit').onclick = () => { renderWords(); };
+      $('saveWordEdit').onclick = async () => {
+        const word = $('editWordText').value.trim();
+        if (!word) { showError('Type a word first.'); return; }
+        try {
+          await api('/api/watch-words/' + w.id, { method: 'PATCH', body: JSON.stringify({ word }) });
+          await refreshAll();
+        } catch (err) { showError(err.message); }
+      };
+      const input = $('editWordText');
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    };
+  });
   $('wordsList').querySelectorAll('[data-toggle-word]').forEach((b) => {
     b.onclick = async () => {
       const w = words.find((x) => x.id === b.dataset.toggleWord);

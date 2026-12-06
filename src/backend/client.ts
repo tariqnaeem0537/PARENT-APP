@@ -205,6 +205,13 @@ export async function setWatchWordEnabled(id: string, enabled: boolean): Promise
   return patch(`/api/watch-words/${id}`, { enabled });
 }
 
+export async function updateWatchWord(
+  id: string,
+  input: { word?: string; groupId?: string; tier?: 'red' | 'amber'; enabled?: boolean },
+): Promise<WatchWordRow> {
+  return patch(`/api/watch-words/${id}`, input);
+}
+
 export async function removeWatchWord(id: string): Promise<{ ok: boolean }> {
   return del(`/api/watch-words/${id}`);
 }
@@ -227,6 +234,16 @@ export async function addPlace(
 
 export async function deletePlace(id: string): Promise<{ ok: boolean }> {
   return del(`/api/places/${id}`);
+}
+
+export async function updatePlace(
+  id: string,
+  input: { name?: string; address?: string; radiusMetres?: number },
+): Promise<PlaceRow> {
+  // Fix a safe place's name, address or radius without deleting it
+  // (and losing its arrival history). A changed address is looked up
+  // again in the background so arrival alerts keep working.
+  return patch(`/api/places/${id}`, input);
 }
 
 /** Child side: see my safe places. Read-only — there is no child

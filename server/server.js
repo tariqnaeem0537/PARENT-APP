@@ -112,6 +112,7 @@ function childInFamily(req, childId) {
 }
 
 const VALID_DEVICES = ['iPhone', 'iPad', 'Android phone', 'Android tablet'];
+const VALID_WORD_GROUPS = ['grooming', 'self-harm', 'eating-body', 'mood', 'bullying', 'scams'];
 const VALID_PLACES = ['supervised browser', 'in-app search', 'in-app browser', 'child app'];
 
 // ---------------------------------------------------------------- health
@@ -530,8 +531,24 @@ app.patch('/api/watch-words/:id', requireParent, (req, res) => {
   const family = familyFor(req);
   const row = db.prepare('SELECT * FROM watch_words WHERE id = ? AND family_id = ?').get(req.params.id, family?.id);
   if (!row) return sendErr(res, 404, 'Watch word not found.');
-  if (req.body.enabled === undefined) return sendErr(res, 400, 'Nothing to update.');
-  db.prepare('UPDATE watch_words SET enabled = ? WHERE id = ?').run(req.body.enabled ? 1 : 0, req.params.id);
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  if (b.word !== undefined) {
+    if (!String(b.word).trim()) return sendErr(res, 400, 'A word is required.');
+    sets.push('word = ?'); vals.push(String(b.word).trim().toLowerCase());
+  }
+  if (b.groupId !== undefined) {
+    if (!VALID_WORD_GROUPS.includes(b.groupId)) return sendErr(res, 400, 'Unknown word group.');
+    sets.push('group_id = ?'); vals.push(b.groupId);
+  }
+  if (b.tier !== undefined) {
+    if (!['red', 'amber'].includes(b.tier)) return sendErr(res, 400, 'Tier must be red or amber.');
+    sets.push('tier = ?'); vals.push(b.tier);
+  }
+  if (b.enabled !== undefined) { sets.push('enabled = ?'); vals.push(b.enabled ? 1 : 0); }
+  if (!sets.length) return sendErr(res, 400, 'Nothing to update.');
+  db.prepare(`UPDATE watch_words SET ${sets.join(', ')} WHERE id = ?`).run(...vals, req.params.id);
   res.json(rowToWatchWord(db.prepare('SELECT * FROM watch_words WHERE id = ?').get(req.params.id)));
 });
 
@@ -601,6 +618,43 @@ app.post('/api/children/:id/places', requireParent, (req, res) => {
     }
   }).catch(() => { /* address-only place; no arrival alerts for it */ });
   res.status(201).json({ id, childId: found.child.id, name, address: String(address).trim(), radiusMetres: radiusMetres || 100 });
+});
+
+app.patch('/api/places/:id', requireParent, (req, res) => {
+  const row = db.prepare('SELECT * FROM places WHERE id = ?').get(req.params.id);
+  if (!row || !childInFamily(req, row.child_id)) return sendErr(res, 404, 'Place not found.');
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  if (b.name !== undefined) {
+    if (!String(b.name).trim()) return sendErr(res, 400, 'A place needs a name.');
+    sets.push('name = ?'); vals.push(String(b.name).trim());
+  }
+  if (b.address !== undefined) {
+    if (!String(b.address).trim()) return sendErr(res, 400, 'A place needs a street address.');
+    sets.push('address = ?'); vals.push(String(b.address).trim());
+  }
+  if (b.radiusMetres !== undefined) {
+    if (!Number.isInteger(b.radiusMetres) || b.radiusMetres < 10) return sendErr(res, 400, 'Arrival radius must be 10 metres or more.');
+    sets.push('radius_metres = ?'); vals.push(b.radiusMetres);
+  }
+  if (!sets.length) return sendErr(res, 400, 'Nothing to update.');
+  db.prepare(`UPDATE places SET ${sets.join(', ')} WHERE id = ?`).run(...vals, req.params.id);
+  // If the address changed, look its coordinates up again in the
+  // background so arrival alerts keep working. Never shown anywhere.
+  if (b.address !== undefined) {
+    geocodeAddress(String(b.address).trim()).then((coords) => {
+      if (coords) {
+        db.prepare('UPDATE places SET latitude = ?, longitude = ? WHERE id = ?')
+          .run(coords.latitude, coords.longitude, req.params.id);
+      }
+    }).catch(() => { /* address-only place; no arrival alerts for it */ });
+  }
+  const updated = db.prepare('SELECT * FROM places WHERE id = ?').get(req.params.id);
+  res.json({
+    id: updated.id, childId: updated.child_id, name: updated.name,
+    address: updated.address || '', radiusMetres: updated.radius_metres,
+  });
 });
 
 app.delete('/api/places/:id', requireParent, (req, res) => {

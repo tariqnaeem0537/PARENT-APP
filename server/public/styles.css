@@ -46,6 +46,12 @@ label input { display:block; width:100%; margin-top:.25rem; }
 .app-row.drag-over { border-top:2px solid var(--teal); }
 .app-num { text-align:right; white-space:nowrap; }
 .app-btns { display:flex; gap:.3rem; align-items:center; }
+/* Collapsible sections on a child's page (Shaun, 2026-12-06): each
+   section has a ▾ / ▸ button; the parent's choice is remembered on
+   this device, so a collapsed section stays collapsed. */
+.collapse-head { display:flex; align-items:center; gap:.6rem; margin:1rem 0 .25rem; flex-wrap:wrap; }
+.collapse-head h3, .collapse-head h4 { margin:0; }
+.collapse-toggle { background:none; border:1px solid var(--line); border-radius:6px; width:1.8rem; height:1.8rem; padding:0; cursor:pointer; color:var(--muted); flex:none; font-size:.9rem; }
 .muted { color:var(--muted); }
 .big-code { font-size:2.5rem; letter-spacing:.35rem; font-weight:700; text-align:center; margin:.5rem 0; }
 .word-group { margin:1rem 0; }
