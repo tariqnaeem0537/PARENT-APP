@@ -184,7 +184,7 @@ async function openChild(id) {
         <button id="savePlace">Add place</button>
         ${detail.latestLocation ? `<button id="useLastSeen" class="secondary" type="button">Use ${esc(detail.name)}'s last seen location</button>` : ''}
       </div>
-      <p class="hint">Type an address and tap “Look up address” — it fills in the coordinates for you. Or enter the coordinates directly: in Google Maps, right-click a place and copy them. ${esc(detail.name)} can see these places in their app, but cannot add, change or delete them — only a parent can.</p>
+      <p class="hint">Type an address and tap “Look up address” — it opens Google Maps with that address shown, and fills in the coordinates here for you. Or enter the coordinates directly: in Google Maps, right-click a place and copy them. ${esc(detail.name)} can see these places in their app, but cannot add, change or delete them — only a parent can.</p>
       <p>${detail.latestLocation ? `Last seen: ${detail.latestLocation.latitude.toFixed(4)}, ${detail.latestLocation.longitude.toFixed(4)} at ${new Date(detail.latestLocation.recordedAt).toLocaleString()}` : 'No location yet.'}</p>
       ${places.map((p) => `<div class="row"><span>${esc(p.name)}</span><span class="muted">${p.latitude}, ${p.longitude} · ${p.radiusMetres}m <button data-del-place="${p.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No safe places yet.</p>'}
       <p><button class="danger" id="removeChild">Remove this child</button></p>
@@ -240,6 +240,10 @@ async function openChild(id) {
   $('lookupAddress').onclick = async () => {
     const q = $('placeAddress').value.trim();
     if (!q) { showError('Type an address first.'); return; }
+    // Take the parent straight to Google Maps with that address shown.
+    window.open('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q), '_blank');
+    // Still fill in the coordinates in the background, so Add place
+    // works when they come back — no copying needed.
     showError('');
     $('lookupAddress').disabled = true;
     $('lookupAddress').textContent = 'Looking up…';
