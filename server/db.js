@@ -1,338 +1,261 @@
-// db.js — SQLite database for the local Beso backend.
+// db.js — MySQL database for the local Beso backend.
 //
-// Uses sql.js (SQLite compiled to WebAssembly, pure JavaScript — NO native
-// add-ons, NO node:sqlite, so it runs on Node 20 on an old Intel Mac
-// on macOS Monterey 12.7.6, where newer Node binaries crash on startup).
-// The database is a real SQLite file at server/data/connected-not-consumed.db
-// (git-ignored), loaded into memory on start and written back to disk
-// after every write, so it survives restarts. The schema mirrors
-// src/backend/schema.sql (Supabase / Postgres version) as closely as
-// SQLite allows: same table names, same columns, same privacy rule —
-// alerts have NO message-text column, ever. A usage_daily table is
-// added here, as the Supabase schema anticipates.
+// Shaun asked (2026-12-20) for the local backend to save and retrieve
+// information via a real database he can come back to at any time,
+// with records that are "not changeable", on open-source MySQL.
+// This replaces the old sql.js/SQLite file database. The schema is in
+// schema.sql (same table/column names as before, same privacy rule:
+// alerts have NO message-text column, ever) and is created here on
+// startup if it does not exist yet.
 //
-// The sql.js engine loads asynchronously (WASM), so init() is async and
-// server.js awaits it before seeding or listening. The exported `db`
-// object is a thin proxy with the same prepare()/exec() shape the rest
-// of the code already uses (stmt.get() / .all() / .run()), so server.js,
-// auth.js and seed.js need no query changes.
+// Driver: mysql2 — pure JavaScript, no native add-ons, runs on
+// Node 20 (Shaun's 2015 iMac, macOS Monterey). All queries are async:
+//   const rows = await db.all('SELECT ... WHERE id = ?', [id]);
+//   const row  = await db.get('SELECT ... WHERE id = ?', [id]);
+//   await db.run('INSERT INTO ... VALUES (?, ?)', [a, b]);
+//   await db.transaction(async (tx) => { await tx.run(...); });
+//
+// Config comes from the environment (or server/.env — see
+// .env.example): DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME.
+// Defaults suit a MySQL server on the same computer. For MAMP, use
+// DB_PORT=8889, DB_USER=root, DB_PASSWORD=root (MAMP's defaults).
+//
+// PERMANENT RECORDS: alerts and arrivals are append-only. Triggers in
+// schema.sql reject UPDATE/DELETE on them unless the connection has
+// @beso_allow_restore = 1, which ONLY the backup-restore path sets,
+// inside its transaction. Acknowledging an alert writes a row in
+// alert_acknowledgements instead of editing the alert.
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const initSqlJs = require('sql.js');
+const mysql = require('mysql2/promise');
 
-const DATA_DIR = process.env.DB_DIR || path.join(__dirname, 'data');
-const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'connected-not-consumed.db');
+// --- tiny .env loader (no dependency) --------------------------------
+// Reads server/.env if present. Real environment variables win.
+(function loadDotEnv() {
+  try {
+    const text = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
+    for (const line of text.split('\n')) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+      if (!m || line.trim().startsWith('#')) continue;
+      const value = m[2].replace(/^["']|["']$/g, '');
+      if (process.env[m[1]] === undefined) process.env[m[1]] = value;
+    }
+  } catch { /* no .env file — defaults below apply */ }
+})();
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
+const config = {
+  host: process.env.DB_HOST || '127.0.0.1',
+  port: Number(process.env.DB_PORT || 3306),
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME || 'beso',
+};
 
-let SQL = null; // sql.js module, set by init()
-let sqlDb = null; // sql.js Database instance, set by init()
+let pool = null;
 let initialized = false;
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS parents (
-  id TEXT PRIMARY KEY,
-  email TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,
-  password_salt TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-  token_hash TEXT PRIMARY KEY,
-  parent_id TEXT NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
-  expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS families (
-  id TEXT PRIMARY KEY,
-  owner_id TEXT NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS children (
-  id TEXT PRIMARY KEY,
-  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  age INTEGER NOT NULL CHECK (age >= 4 AND age <= 17),
-  device TEXT NOT NULL,
-  daily_limit_minutes INTEGER NOT NULL DEFAULT 180,
-  internet_on INTEGER NOT NULL DEFAULT 1,
-  downtime_start TEXT NOT NULL DEFAULT '21:00',
-  downtime_end TEXT NOT NULL DEFAULT '07:00',
-  paired INTEGER NOT NULL DEFAULT 0,
-  paired_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS pairing_codes (
-  id TEXT PRIMARY KEY,
-  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  code_hash TEXT NOT NULL,
-  expires_at TEXT NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','expired','used')),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS device_tokens (
-  token_hash TEXT PRIMARY KEY,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS rules (
-  id TEXT PRIMARY KEY,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  app_token TEXT,
-  android_package TEXT,
-  app_name TEXT,
-  limit_minutes INTEGER,
-  blocked INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- ALERTS: notification-only by design (see src/lib/privacy.ts).
--- Columns are ONLY: word, child, time, broad place, tier, group.
--- There is deliberately NO message-text / sender / recipient column.
-CREATE TABLE IF NOT EXISTS alerts (
-  id TEXT PRIMARY KEY,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  word TEXT NOT NULL,
-  broad_place TEXT NOT NULL,
-  tier TEXT NOT NULL CHECK (tier IN ('red','amber')),
-  group_id TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  acknowledged INTEGER NOT NULL DEFAULT 0
-);
-
--- Safe places are hard physical addresses only (Shaun, 2026-12-06) —
--- no GPS coordinates are entered, shown or stored for a place.
--- The latitude/longitude columns remain in the table only so older
--- databases still open; they are never written, read or returned.
-CREATE TABLE IF NOT EXISTS places (
-  id TEXT PRIMARY KEY,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  address TEXT NOT NULL DEFAULT '',
-  latitude REAL,
-  longitude REAL,
-  radius_metres INTEGER NOT NULL DEFAULT 100
-);
-
-CREATE TABLE IF NOT EXISTS locations (
-  id TEXT PRIMARY KEY,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  latitude REAL NOT NULL,
-  longitude REAL NOT NULL,
-  recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS watch_words (
-  id TEXT PRIMARY KEY,
-  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
-  word TEXT NOT NULL,
-  group_id TEXT NOT NULL,
-  tier TEXT NOT NULL CHECK (tier IN ('red','amber')),
-  is_default INTEGER NOT NULL DEFAULT 0,
-  is_custom INTEGER NOT NULL DEFAULT 0,
-  enabled INTEGER NOT NULL DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS usage_daily (
-  id TEXT PRIMARY KEY,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  date TEXT NOT NULL,
-  app_name TEXT NOT NULL,
-  category TEXT NOT NULL DEFAULT '',
-  minutes_today INTEGER NOT NULL DEFAULT 0,
-  limit_minutes INTEGER,
-  last_used TEXT,
-  UNIQUE (child_id, date, app_name)
-);
-
--- MESSAGES: parent-to-child messages (Shaun, 2026-12-06).
--- These are WRITTEN BY THE PARENT, so they store the parent's text —
--- that is not the same as reading a child's messages. The privacy rule
--- for ALERTS still stands: alerts never store message text, sender or
--- recipient. A parent message is sent, then delivered to the child's
--- phone, then read when the child taps "Got it" in the child app.
--- Status: sent -> delivered -> read, with a timestamp at each step.
-CREATE TABLE IF NOT EXISTS messages (
-  id TEXT PRIMARY KEY,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
-  text TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'sent' CHECK (status IN ('sent','delivered','read')),
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  delivered_at TEXT,
-  read_at TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_messages_child ON messages(child_id, created_at);
-
--- ARRIVALS: when a child arrives at a safe place, the parent is
--- notified (Shaun, 2026-12-06). Coordinates are used ONLY in the
--- background to work this out — they are never shown on any screen.
--- A place's coordinates are looked up once, on the server, when the
--- parent saves the address; the parent and the child only ever see
--- the street address. One arrival is recorded per child per place
--- per hour, so a child staying at school does not spam the parent.
-CREATE TABLE IF NOT EXISTS arrivals (
-  id TEXT PRIMARY KEY,
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  place_id TEXT NOT NULL REFERENCES places(id) ON DELETE CASCADE,
-  arrived_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_arrivals_child ON arrivals(child_id, arrived_at);
-
--- APP ORDER: the parent's own ordering of the child's app list
--- (Shaun, 2026-12-06). The parent holds an app and moves it up or
--- down; the order is saved per child and the Today list is shown in
--- that order. Apps with no saved order go after the ordered ones,
--- most-used first.
-CREATE TABLE IF NOT EXISTS app_order (
-  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
-  app_name TEXT NOT NULL,
-  sort_order INTEGER NOT NULL,
-  PRIMARY KEY (child_id, app_name)
-);
-
-CREATE INDEX IF NOT EXISTS idx_children_family ON children(family_id);
-CREATE INDEX IF NOT EXISTS idx_alerts_child ON alerts(child_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_locations_child ON locations(child_id, recorded_at);
-CREATE INDEX IF NOT EXISTS idx_usage_child_date ON usage_daily(child_id, date);
-CREATE INDEX IF NOT EXISTS idx_watch_words_family ON watch_words(family_id);
-`;
-
-/** Write the in-memory database back to the .db file on disk. */
-function save() {
-  if (!sqlDb) return;
-  const data = sqlDb.export();
-  fs.writeFileSync(DB_PATH, Buffer.from(data));
+/** Plain-English explanation for the common connection failures. */
+function friendlyDbError(err) {
+  const where = `${config.host}:${config.port}`;
+  let message;
+  if (err.code === 'ECONNREFUSED' || err.code === 'PROTOCOL_CONNECTION_LOST') {
+    message =
+      `Could not connect to MySQL at ${where} — nothing answered.\n` +
+      'Is MySQL running? If you use MAMP, open MAMP and click Start, ' +
+      'then check DB_PORT in server/.env (MAMP uses port 8889, ' +
+      'a standard MySQL install uses 3306).';
+  } else if (err.code === 'ER_ACCESS_DENIED_ERROR') {
+    message =
+      `MySQL at ${where} refused the sign-in for user "${config.user}".\n` +
+      'Check DB_USER and DB_PASSWORD in server/.env ' +
+      '(MAMP\'s defaults are user "root", password "root").';
+  } else if (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN') {
+    message =
+      `Could not find a computer called "${config.host}".\n` +
+      'Check DB_HOST in server/.env — for MySQL on this same Mac it ' +
+      'should be 127.0.0.1.';
+  } else if (err.code === 'ER_NOT_SUPPORTED_AUTH_MODE' || err.code === 'ER_PLUGIN_IS_NOT_LOADED') {
+    message =
+      `MySQL at ${where} uses a sign-in method this driver cannot use.\n` +
+      'In MySQL, re-create the user with mysql_native_password, or use ' +
+      'the MAMP MySQL 8.0 server, which works as-is.';
+  } else {
+    message = `MySQL problem at ${where}: ${err.message}`;
+  }
+  const friendly = new Error(message);
+  friendly.friendly = true;
+  friendly.cause = err;
+  return friendly;
 }
 
-function assertReady() {
-  if (!sqlDb) throw new Error('Database not initialised yet — call await init() first.');
+/**
+ * Normalise bound parameters for MySQL:
+ *  - undefined -> NULL (mysql2 rejects undefined)
+ *  - boolean -> 1/0
+ *  - ISO timestamps ("2026-12-20T01:02:03.456Z", what nowIso() makes)
+ *    -> MySQL DATETIME text ("2026-12-20 01:02:03.456"), all UTC.
+ */
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+function normParams(params = []) {
+  return params.map((p) => {
+    if (p === undefined) return null;
+    if (typeof p === 'boolean') return p ? 1 : 0;
+    if (typeof p === 'string' && ISO_RE.test(p)) return p.replace('T', ' ').replace(/Z$/, '');
+    return p;
+  });
 }
 
-/** Normalise bound parameters: sql.js cannot bind `undefined`. */
-function normParams(params) {
-  return params.map((p) => (p === undefined ? null : p));
+/**
+ * Keep API response shapes identical to the SQLite version:
+ * DATETIME columns come back as ISO strings ("2026-12-20T01:02:03.456Z",
+ * UTC), DATE columns as "YYYY-MM-DD". Everything else is mysql2's
+ * default (numbers stay numbers, TINYINT(1) is 0/1).
+ */
+function typeCast(field, next) {
+  if (field.type === 'DATETIME' || field.type === 'TIMESTAMP') {
+    const v = field.string();
+    return v ? `${v.replace(' ', 'T')}Z` : null;
+  }
+  if (field.type === 'DATE') return field.string();
+  return next();
 }
 
-/** One prepared statement, with the get()/all()/run() shape used by server.js. */
-function makeStatement(sql) {
+function poolOptions(withDatabase) {
   return {
-    get(...params) {
-      assertReady();
-      const stmt = sqlDb.prepare(sql);
-      try {
-        stmt.bind(normParams(params));
-        return stmt.step() ? stmt.getAsObject() : undefined;
-      } finally {
-        stmt.free();
-      }
+    host: config.host,
+    port: config.port,
+    user: config.user,
+    password: config.password,
+    ...(withDatabase ? { database: config.database } : {}),
+    charset: 'utf8mb4',
+    timezone: 'Z',
+    connectionLimit: 10,
+    supportBigNumbers: true,
+    bigNumberStrings: false,
+    typeCast,
+  };
+}
+
+/** Split schema.sql into statements, honouring DELIMITER lines. */
+function splitSql(sql) {
+  const lines = sql.split('\n').filter((l) => !l.trim().startsWith('--'));
+  let delimiter = ';';
+  const statements = [];
+  let buf = '';
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const delimMatch = trimmed.match(/^DELIMITER\s+(\S+)$/i);
+    if (delimMatch) { delimiter = delimMatch[1]; continue; }
+    buf += `${line}\n`;
+    if (trimmed.endsWith(delimiter)) {
+      const stmt = buf.trim().slice(0, -delimiter.length).trim();
+      if (stmt) statements.push(stmt);
+      buf = '';
+    }
+  }
+  if (buf.trim()) statements.push(buf.trim());
+  return statements;
+}
+
+function makeApi(executor) {
+  return {
+    /** Run a query, return all rows (SELECT) or the result header. */
+    async query(sql, params) {
+      const [rows] = await executor.query(sql, normParams(params));
+      return rows;
     },
-    all(...params) {
-      assertReady();
-      const stmt = sqlDb.prepare(sql);
-      try {
-        stmt.bind(normParams(params));
-        const rows = [];
-        while (stmt.step()) rows.push(stmt.getAsObject());
-        return rows;
-      } finally {
-        stmt.free();
-      }
+    /** First row, or undefined. */
+    async get(sql, params) {
+      const rows = await this.query(sql, params);
+      return Array.isArray(rows) ? rows[0] : undefined;
     },
-    run(...params) {
-      assertReady();
-      const stmt = sqlDb.prepare(sql);
-      try {
-        stmt.run(normParams(params));
-        const changes = sqlDb.getRowsModified();
-        save();
-        return { changes };
-      } finally {
-        stmt.free();
-      }
+    /** All rows. */
+    async all(sql, params) {
+      return this.query(sql, params);
+    },
+    /** INSERT/UPDATE/DELETE; returns { changes } like the old proxy. */
+    async run(sql, params) {
+      const [result] = await executor.query(sql, normParams(params));
+      return { changes: result.affectedRows ?? 0, insertId: result.insertId };
     },
   };
 }
 
-/** Proxy with the same prepare()/exec() surface the old node:sqlite code used. */
 const db = {
-  prepare(sql) {
-    return makeStatement(sql);
-  },
-  exec(sql) {
-    assertReady();
-    sqlDb.exec(sql);
-    save();
+  query(sql, params) { return makeApi(pool).query(sql, params); },
+  get(sql, params) { return makeApi(pool).get(sql, params); },
+  all(sql, params) { return makeApi(pool).all(sql, params); },
+  run(sql, params) { return makeApi(pool).run(sql, params); },
+  /**
+   * Run fn(tx) on one connection inside a transaction. tx has the
+   * same query/get/all/run shape, plus tx.raw for SET statements.
+   * Commits on success, rolls back on any throw.
+   */
+  async transaction(fn) {
+    const conn = await pool.getConnection();
+    const tx = makeApi(conn);
+    tx.raw = (sql, params) => conn.query(sql, normParams(params));
+    try {
+      await conn.beginTransaction();
+      const result = await fn(tx);
+      await conn.commit();
+      return result;
+    } catch (err) {
+      try { await conn.rollback(); } catch { /* connection already gone */ }
+      throw err;
+    } finally {
+      conn.release();
+    }
   },
 };
 
 /**
- * Load sql.js (WASM), open the .db file if it exists (a real SQLite file —
- * one created by the old node:sqlite version loads fine), otherwise start
- * empty, then create the schema. Must be awaited before any query.
+ * Connect to MySQL, create the database if needed, then create the
+ * schema (tables + permanent-record triggers) if not present.
+ * Idempotent — safe on every startup. Throws a plain-English error
+ * (err.friendly) if MySQL is not reachable.
  */
 async function init() {
   if (initialized) return;
-  SQL = await initSqlJs({
-    locateFile: (file) => path.join(__dirname, 'node_modules', 'sql.js', 'dist', file),
-  });
-  let fileData = null;
-  if (fs.existsSync(DB_PATH) && fs.statSync(DB_PATH).size > 0) {
-    fileData = fs.readFileSync(DB_PATH);
+  if (!/^[A-Za-z0-9_]+$/.test(config.database)) {
+    const err = new Error(
+      `DB_NAME "${config.database}" is not a valid database name. ` +
+      'Use letters, numbers and underscores only (see server/.env.example).',
+    );
+    err.friendly = true;
+    throw err;
   }
-  sqlDb = fileData ? new SQL.Database(fileData) : new SQL.Database();
-  sqlDb.exec('PRAGMA foreign_keys = ON');
-  sqlDb.exec(SCHEMA);
-  // Migration for databases created before places became address-only.
-  // Old places tables required latitude/longitude (NOT NULL), so a new
-  // address-only insert failed with "NOT NULL constraint failed:
-  // places.latitude" and the dashboard silently did nothing. Rebuild
-  // the table when latitude is still NOT NULL, keeping every place's
-  // name and radius and dropping its stored coordinates.
+  let admin;
   try {
-    const cols = sqlDb.exec('PRAGMA table_info(places)')[0].values;
-    const latCol = cols.find((c) => c[1] === 'latitude');
-    const hasAddress = cols.some((c) => c[1] === 'address');
-    if (latCol && latCol[3] === 1) {
-      sqlDb.exec(`CREATE TABLE places_new (
-        id TEXT PRIMARY KEY,
-        child_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        address TEXT NOT NULL DEFAULT '',
-        latitude REAL,
-        longitude REAL,
-        radius_metres INTEGER NOT NULL DEFAULT 100
-      )`);
-      const addressExpr = hasAddress ? 'address' : "''";
-      sqlDb.exec(`INSERT INTO places_new (id, child_id, name, address, radius_metres)
-        SELECT id, child_id, name, ${addressExpr}, radius_metres FROM places`);
-      sqlDb.exec('DROP TABLE places');
-      sqlDb.exec('ALTER TABLE places_new RENAME TO places');
-    } else if (!hasAddress) {
-      sqlDb.exec("ALTER TABLE places ADD COLUMN address TEXT NOT NULL DEFAULT ''");
-    }
-    sqlDb.exec('UPDATE places SET latitude = NULL, longitude = NULL');
-  } catch (e) {
-    // Migration is best-effort; a failure here must not stop the server
-    // from starting. The error is logged so it is not silent.
-    console.error('Places migration did not run:', e.message);
+    admin = await mysql.createConnection(poolOptions(false));
+    await admin.query(
+      `CREATE DATABASE IF NOT EXISTS \`${config.database}\` ` +
+      'CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
+    );
+  } catch (err) {
+    throw friendlyDbError(err);
+  } finally {
+    if (admin) await admin.end().catch(() => {});
   }
-  save();
+  pool = mysql.createPool(poolOptions(true));
+  try {
+    // Fail fast with a clear message if the pool cannot connect.
+    await pool.query('SELECT 1');
+    const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+    for (const stmt of splitSql(schema)) {
+      await pool.query(stmt);
+    }
+  } catch (err) {
+    throw friendlyDbError(err);
+  }
   initialized = true;
+}
+
+/** One-line description for the startup log (never includes password). */
+function describe() {
+  return `MySQL database "${config.database}" at ${config.host}:${config.port} (user "${config.user}")`;
 }
 
 function uid() {
@@ -348,9 +271,11 @@ function todayStr(d = new Date()) {
 }
 
 /** Delete location rows older than 30 days. Called on location writes/reads. */
-function pruneOldLocations() {
+async function pruneOldLocations() {
   const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-  db.prepare('DELETE FROM locations WHERE recorded_at < ?').run(cutoff);
+  await db.run('DELETE FROM locations WHERE recorded_at < ?', [cutoff]);
 }
 
-module.exports = { db, init, uid, nowIso, todayStr, pruneOldLocations, DB_PATH };
+module.exports = { db, init, uid, nowIso, todayStr, pruneOldLocations, describe, config,
+  // exported for tests
+  splitSql, normParams, typeCast };

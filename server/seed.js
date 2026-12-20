@@ -1,4 +1,5 @@
 // seed.js — demo data, created once on first run (only if the DB is empty).
+// Async (MySQL via mysql2 — see db.js); seeding runs in one transaction.
 // One demo family with Mia and Jack, matching the tap-through prototype:
 // same children, same places, same style of usage and alerts, and the
 // 43 default watch words from src/watchwords/defaults.ts.
@@ -69,101 +70,114 @@ const DEFAULT_WATCH_WORDS = [
   ['what school do you go to', 'scams', 'red'],
 ];
 
-function seedIfEmpty() {
-  const count = db.prepare('SELECT COUNT(*) AS n FROM parents').get().n;
-  if (count > 0) return false;
+async function seedIfEmpty() {
+  const existing = await db.get('SELECT COUNT(*) AS n FROM parents');
+  if (existing.n > 0) return false;
 
-  const { hash, salt } = hashPassword(DEMO_PASSWORD);
-  const parentId = uid();
-  db.prepare('INSERT INTO parents (id, email, password_hash, password_salt) VALUES (?, ?, ?, ?)')
-    .run(parentId, DEMO_EMAIL, hash, salt);
+  await db.transaction(async (tx) => {
+    const { hash, salt } = hashPassword(DEMO_PASSWORD);
+    const parentId = uid();
+    await tx.run('INSERT INTO parents (id, email, password_hash, password_salt) VALUES (?, ?, ?, ?)',
+      [parentId, DEMO_EMAIL, hash, salt]);
 
-  const familyId = uid();
-  db.prepare('INSERT INTO families (id, owner_id, name) VALUES (?, ?, ?)')
-    .run(familyId, parentId, 'Demo family');
+    const familyId = uid();
+    await tx.run('INSERT INTO families (id, owner_id, name) VALUES (?, ?, ?)',
+      [familyId, parentId, 'Demo family']);
 
-  const miaId = uid();
-  const jackId = uid();
-  const insertChild = db.prepare(
-    `INSERT INTO children (id, family_id, name, age, device, daily_limit_minutes,
-      internet_on, downtime_start, downtime_end, paired, paired_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  insertChild.run(miaId, familyId, 'Mia', 12, 'iPhone', 180, 1, '21:00', '07:00', 1, nowIso());
-  insertChild.run(jackId, familyId, 'Jack', 10, 'iPad', 150, 1, '21:00', '07:00', 0, null);
+    const miaId = uid();
+    const jackId = uid();
+    const insertChild =
+      `INSERT INTO children (id, family_id, name, age, device, daily_limit_minutes,
+        internet_on, downtime_start, downtime_end, paired, paired_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    await tx.run(insertChild, [miaId, familyId, 'Mia', 12, 'iPhone', 180, 1, '21:00', '07:00', 1, nowIso()]);
+    await tx.run(insertChild, [jackId, familyId, 'Jack', 10, 'iPad', 150, 1, '21:00', '07:00', 0, null]);
 
-  for (const [word, groupId, tier] of DEFAULT_WATCH_WORDS) {
-    db.prepare(
-      'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, 1, 0, 1)',
-    ).run(uid(), familyId, word, groupId, tier);
-  }
+    for (const [word, groupId, tier] of DEFAULT_WATCH_WORDS) {
+      await tx.run(
+        'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, 1, 0, 1)',
+        [uid(), familyId, word, groupId, tier],
+      );
+    }
 
-  const today = todayStr();
-  const yesterday = todayStr(new Date(Date.now() - 24 * 60 * 60 * 1000));
-  const usage = [
-    [miaId, today, 'YouTube', 'Video', 45, 60],
-    [miaId, today, 'TikTok', 'Social', 30, null],
-    [miaId, today, 'Safari', 'Browser', 25, null],
-    [miaId, today, 'Instagram', 'Social', 20, null],
-    [miaId, today, 'Roblox', 'Games', 15, null],
-    [miaId, today, 'Spotify', 'Music', 10, null],
-    [jackId, today, 'YouTube', 'Video', 40, 60],
-    [jackId, today, 'Minecraft', 'Games', 35, null],
-    [jackId, today, 'Safari', 'Browser', 15, null],
-    [jackId, today, 'ABC Kids', 'Education', 10, null],
-    [jackId, today, 'Duolingo', 'Education', 8, null],
-    // Yesterday, so the 7-day view has more than one day.
-    [miaId, yesterday, 'YouTube', 'Video', 50, 60],
-    [miaId, yesterday, 'TikTok', 'Social', 35, null],
-    [jackId, yesterday, 'YouTube', 'Video', 30, 60],
-    [jackId, yesterday, 'Minecraft', 'Games', 40, null],
-  ];
-  for (const [childId, date, app, category, minutes, limit] of usage) {
-    db.prepare(
-      'INSERT INTO usage_daily (id, child_id, date, app_name, category, minutes_today, limit_minutes, last_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(uid(), childId, date, app, category, minutes, limit, nowIso());
-  }
+    const today = todayStr();
+    const yesterday = todayStr(new Date(Date.now() - 24 * 60 * 60 * 1000));
+    const usage = [
+      [miaId, today, 'YouTube', 'Video', 45, 60],
+      [miaId, today, 'TikTok', 'Social', 30, null],
+      [miaId, today, 'Safari', 'Browser', 25, null],
+      [miaId, today, 'Instagram', 'Social', 20, null],
+      [miaId, today, 'Roblox', 'Games', 15, null],
+      [miaId, today, 'Spotify', 'Music', 10, null],
+      [jackId, today, 'YouTube', 'Video', 40, 60],
+      [jackId, today, 'Minecraft', 'Games', 35, null],
+      [jackId, today, 'Safari', 'Browser', 15, null],
+      [jackId, today, 'ABC Kids', 'Education', 10, null],
+      [jackId, today, 'Duolingo', 'Education', 8, null],
+      // Yesterday, so the 7-day view has more than one day.
+      [miaId, yesterday, 'YouTube', 'Video', 50, 60],
+      [miaId, yesterday, 'TikTok', 'Social', 35, null],
+      [jackId, yesterday, 'YouTube', 'Video', 30, 60],
+      [jackId, yesterday, 'Minecraft', 'Games', 40, null],
+    ];
+    for (const [childId, date, app, category, minutes, limit] of usage) {
+      await tx.run(
+        'INSERT INTO usage_daily (id, child_id, date, app_name, category, minutes_today, limit_minutes, last_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [uid(), childId, date, app, category, minutes, limit, nowIso()],
+      );
+    }
 
-  // Demo safe places are street addresses only on screen — their
-  // coordinates are stored in the background only, so arrival alerts
-  // can work in the demo. They are never shown anywhere.
-  const places = [
-    [miaId, 'Home', '12 Smith Street, Melbourne VIC 3000', -37.8136, 144.9631, 100],
-    [miaId, 'School', '45 Collins Street, Melbourne VIC 3000', -37.8000, 144.9700, 150],
-    [miaId, 'Soccer', '8 Swan Street, Richmond VIC 3121', -37.8200, 144.9500, 150],
-    [jackId, 'Home', '12 Smith Street, Melbourne VIC 3000', -37.8136, 144.9631, 100],
-    [jackId, 'School', '45 Collins Street, Melbourne VIC 3000', -37.8000, 144.9700, 150],
-    [jackId, "Grandma's", '22 High Street, Kew VIC 3101', -37.8100, 144.9750, 100],
-  ];
-  for (const [childId, name, address, lat, lon, radius] of places) {
-    db.prepare('INSERT INTO places (id, child_id, name, address, latitude, longitude, radius_metres) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(uid(), childId, name, address, lat, lon, radius);
-  }
+    // Demo safe places are street addresses only on screen — their
+    // coordinates are stored in the background only, so arrival alerts
+    // can work in the demo. They are never shown anywhere.
+    const places = [
+      [miaId, 'Home', '12 Smith Street, Melbourne VIC 3000', -37.8136, 144.9631, 100],
+      [miaId, 'School', '45 Collins Street, Melbourne VIC 3000', -37.8000, 144.9700, 150],
+      [miaId, 'Soccer', '8 Swan Street, Richmond VIC 3121', -37.8200, 144.9500, 150],
+      [jackId, 'Home', '12 Smith Street, Melbourne VIC 3000', -37.8136, 144.9631, 100],
+      [jackId, 'School', '45 Collins Street, Melbourne VIC 3000', -37.8000, 144.9700, 150],
+      [jackId, "Grandma's", '22 High Street, Kew VIC 3101', -37.8100, 144.9750, 100],
+    ];
+    for (const [childId, name, address, lat, lon, radius] of places) {
+      await tx.run('INSERT INTO places (id, child_id, name, address, latitude, longitude, radius_metres) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [uid(), childId, name, address, lat, lon, radius]);
+    }
 
-  const loc = db.prepare('INSERT INTO locations (id, child_id, latitude, longitude, recorded_at) VALUES (?, ?, ?, ?, ?)');
-  loc.run(uid(), miaId, -37.8136, 144.9631, nowIso());
-  loc.run(uid(), jackId, -37.8000, 144.9700, nowIso());
+    await tx.run('INSERT INTO locations (id, child_id, latitude, longitude, recorded_at) VALUES (?, ?, ?, ?, ?)',
+      [uid(), miaId, -37.8136, 144.9631, nowIso()]);
+    await tx.run('INSERT INTO locations (id, child_id, latitude, longitude, recorded_at) VALUES (?, ?, ?, ?, ?)',
+      [uid(), jackId, -37.8000, 144.9700, nowIso()]);
 
-  // Alerts: notification-only — word, child, time, broad place, tier, group.
-  const alerts = [
-    [miaId, "don't tell your parents", 'supervised browser', 'red', 'grooming', 0, new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()],
-    [jackId, 'ugly', 'in-app search', 'amber', 'bullying', 0, new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()],
-    [miaId, 'lonely', 'in-app browser', 'amber', 'mood', 1, new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString()],
-    [jackId, 'send money', 'supervised browser', 'red', 'scams', 1, new Date(Date.now() - 30 * 60 * 60 * 1000).toISOString()],
-  ];
-  for (const [childId, word, place, tier, groupId, ack, at] of alerts) {
-    db.prepare(
-      'INSERT INTO alerts (id, child_id, word, broad_place, tier, group_id, created_at, acknowledged) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(uid(), childId, word, place, tier, groupId, at, ack);
-  }
+    // Alerts: notification-only — word, child, time, broad place, tier,
+    // group. Alert rows are permanent; the two already-dealt-with demo
+    // alerts get a row in alert_acknowledgements instead of an
+    // "acknowledged" flag on the alert itself.
+    const alerts = [
+      [miaId, "don't tell your parents", 'supervised browser', 'red', 'grooming', 0, new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()],
+      [jackId, 'ugly', 'in-app search', 'amber', 'bullying', 0, new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()],
+      [miaId, 'lonely', 'in-app browser', 'amber', 'mood', 1, new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString()],
+      [jackId, 'send money', 'supervised browser', 'red', 'scams', 1, new Date(Date.now() - 30 * 60 * 60 * 1000).toISOString()],
+    ];
+    for (const [childId, word, place, tier, groupId, ack, at] of alerts) {
+      const alertId = uid();
+      await tx.run(
+        'INSERT INTO alerts (id, child_id, word, broad_place, tier, group_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [alertId, childId, word, place, tier, groupId, at],
+      );
+      if (ack) {
+        await tx.run(
+          'INSERT INTO alert_acknowledgements (id, alert_id, parent_id, acknowledged_at) VALUES (?, ?, ?, ?)',
+          [uid(), alertId, parentId, at],
+        );
+      }
+    }
 
-  const rule = db.prepare(
-    'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  );
-  rule.run(uid(), miaId, null, null, 'YouTube', 60, 0);
-  rule.run(uid(), miaId, null, null, 'TikTok', null, 1);
-  rule.run(uid(), jackId, null, null, 'YouTube', 60, 0);
-
+    const rule =
+      'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, ?, ?, ?, ?, ?)';
+    await tx.run(rule, [uid(), miaId, null, null, 'YouTube', 60, 0]);
+    await tx.run(rule, [uid(), miaId, null, null, 'TikTok', null, 1]);
+    await tx.run(rule, [uid(), jackId, null, null, 'YouTube', 60, 0]);
+  });
   return true;
 }
 

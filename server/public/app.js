@@ -76,13 +76,106 @@ $('logoutBtn').onclick = async () => {
   setLoggedIn(false);
 };
 
+// --- backup ---
+// Download the whole family as a JSON file. Uses raw fetch (not api(),
+// which parses JSON) so the browser can save it as a file.
+$('backupBtn').onclick = async () => {
+  showError('');
+  try {
+    const res = await fetch('/api/backup', { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `Backup failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1]
+      || `beso-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    showError(err.message);
+  }
+};
+
+// --- restore ---
+// Read a backup file the parent picks, confirm the replacement in
+// plain words, then POST it. The server validates the whole file
+// before changing anything, so a wrong file leaves the family intact.
+$('restoreBtn').onclick = async () => {
+  showError('');
+  const status = $('restoreStatus');
+  status.hidden = true;
+  const file = $('restoreFile').files[0];
+  if (!file) { showError('Choose a backup file first — it is the beso-backup-….json file you downloaded.'); return; }
+  let backup;
+  try {
+    backup = JSON.parse(await file.text());
+  } catch {
+    showError('That file is not readable as a backup (it is not JSON). Nothing was changed.');
+    return;
+  }
+  const when = backup.exportedAt ? new Date(backup.exportedAt).toLocaleString() : 'an unknown date';
+  const kids = Array.isArray(backup.children) ? backup.children.length : '?';
+  const ok = confirm(
+    `Restore the backup from ${when} (${kids} child${kids === 1 ? '' : 'ren'})?\n\n` +
+    'This replaces the family currently shown here. Your sign-in stays the same, ' +
+    'and children will need their phones paired again afterwards.',
+  );
+  if (!ok) return;
+  try {
+    const data = await api('/api/backup/restore', { method: 'POST', body: JSON.stringify(backup) });
+    selectedChildId = null;
+    await refreshAll();
+    status.hidden = false;
+    status.textContent = `Restored: ${data.restored.children} children, ${data.restored.places} safe places, ` +
+      `${data.restored.watchWords} watch words, ${data.restored.alerts} alerts. ` +
+      'Children are unpaired now — pair each phone again from the Pairing tab.';
+  } catch (err) {
+    showError(err.message);
+  }
+};
+
 // --- tabs ---
+// Alerts badge (Shaun, 2026-12-06): the red number on the Alerts tab
+// used to count only unacknowledged watch-word alerts, so a child
+// arriving at school while the parent was on another tab flagged
+// nothing. It now counts those plus arrivals the parent has not
+// seen yet. An arrival counts as seen once the Alerts tab is opened
+// (or is open when it arrives); that moment is remembered on this
+// computer, the same way collapsed sections are. No server or
+// database change — arrivals have no acknowledged flag to store.
+const ALERTS_SEEN_KEY = 'cnc_alerts_seen_at';
+function alertsSeenAt() {
+  const v = Number(localStorage.getItem(ALERTS_SEEN_KEY) || '0');
+  return Number.isFinite(v) ? v : 0;
+}
+function markAlertsSeen() {
+  try { localStorage.setItem(ALERTS_SEEN_KEY, String(Date.now())); } catch { /* private mode */ }
+}
+function unseenArrivals() {
+  const seen = alertsSeenAt();
+  return arrivals.filter((a) => {
+    const t = new Date(a.arrivedAt).getTime();
+    return !Number.isFinite(t) || t > seen;
+  }).length;
+}
+function updateAlertBadge() {
+  const n = alerts.filter((a) => !a.acknowledged).length + unseenArrivals();
+  $('alertCount').hidden = n === 0;
+  $('alertCount').textContent = n;
+}
 document.querySelectorAll('.tabs button').forEach((btn) => {
   btn.onclick = () => {
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     document.querySelectorAll('.tab').forEach((t) => { t.hidden = true; });
     $('tab-' + btn.dataset.tab).hidden = false;
+    if (btn.dataset.tab === 'alerts') { markAlertsSeen(); updateAlertBadge(); }
   };
 });
 
@@ -101,9 +194,9 @@ async function refreshAll() {
     renderArrivals();
     renderWords();
     renderPairing();
-    const unack = alerts.filter((a) => !a.acknowledged).length;
-    $('alertCount').hidden = unack === 0;
-    $('alertCount').textContent = unack;
+    // If the Alerts tab is open when new items arrive, they are seen.
+    if (!$('tab-alerts').hidden) markAlertsSeen();
+    updateAlertBadge();
   } catch (err) {
     showError(err.message);
     // A stale token (e.g. from an old database) must not leave the
@@ -485,6 +578,9 @@ $('addChildForm').onsubmit = async (e) => {
 };
 
 // --- arrivals ---
+// Arrival records are permanent (Shaun, 2026-12-20): once written
+// they cannot be edited or deleted — there is no delete button, and
+// the database itself refuses (see schema.sql triggers).
 function renderArrivals() {
   const list = $('arrivalsList');
   if (!list) return;
@@ -494,15 +590,7 @@ function renderArrivals() {
       <span class="pill green">Arrived</span>
       <strong> ${esc(a.childName)} arrived at ${esc(a.placeName)}</strong>
       <p class="muted">${esc(a.placeAddress)} · ${new Date(a.arrivedAt).toLocaleString()}</p>
-      <button data-del-arrival="${a.id}" class="danger">Delete</button>
     </div>`).join('');
-  list.querySelectorAll('[data-del-arrival]').forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm('Delete this arrival notice?')) return;
-      await api('/api/arrivals/' + b.dataset.delArrival, { method: 'DELETE' });
-      await refreshAll();
-    };
-  });
 }
 
 // --- alerts ---
@@ -520,17 +608,12 @@ function renderAlerts() {
       <p class="muted">${new Date(a.time).toLocaleString()} · ${esc(a.broadPlace)} · ${esc(a.groupId)}</p>
       ${a.groupId === 'self-harm' ? '<p><strong>Help:</strong> Kids Helpline 1800 55 1800 · Lifeline 13 11 14 · Call 000 if a child may be in immediate danger.</p>' : ''}
       ${a.acknowledged ? '<span class="pill green">Acknowledged</span>' : `<button data-ack="${a.id}">Acknowledge</button>`}
-      <button data-del-alert="${a.id}" class="danger">Delete</button>
     </div>`).join('');
+  // Alert records are permanent (Shaun, 2026-12-20): acknowledging is
+  // how you clear one from the badge — the record itself stays in the
+  // history and cannot be edited or deleted.
   list.querySelectorAll('[data-ack]').forEach((b) => {
     b.onclick = async () => { await api('/api/alerts/' + b.dataset.ack + '/acknowledge', { method: 'POST' }); await refreshAll(); };
-  });
-  list.querySelectorAll('[data-del-alert]').forEach((b) => {
-    b.onclick = async () => {
-      if (!confirm('Delete this alert? This cannot be undone.')) return;
-      await api('/api/alerts/' + b.dataset.delAlert, { method: 'DELETE' });
-      await refreshAll();
-    };
   });
 }
 
@@ -604,7 +687,7 @@ $('addWordForm').onsubmit = async (e) => {
     await refreshAll();
   } catch (err) { showError(err.message); }
 };
-$('restoreBtn').onclick = async () => {
+$('restoreDefaultsBtn').onclick = async () => {
   await api('/api/watch-words/restore-defaults', { method: 'POST', body: JSON.stringify({}) });
   await refreshAll();
 };

@@ -43,6 +43,16 @@
     <section id="tab-dashboard" class="tab">
       <h2>Your family today</h2>
       <p id="familyLine"></p>
+      <p><button type="button" id="backupBtn" class="secondary">Download a backup</button></p>
+      <p class="hint">Your family — children, rules, safe places, watch words and alerts — lives in the MySQL database on this computer. Download a backup and keep it somewhere safe, so a lost or broken Mac does not lose it all. The backup never includes passwords, pairing codes or place coordinates.</p>
+      <p>
+        <label>Restore from a backup file
+          <input type="file" id="restoreFile" accept=".json,application/json">
+        </label>
+        <button type="button" id="restoreBtn" class="secondary">Restore backup</button>
+      </p>
+      <p class="hint">Restoring <strong>replaces</strong> the family shown here with the one in the backup file — children, rules, safe places, watch words and alerts. Your sign-in stays the same. Children come back unpaired, so pair each child's phone again afterwards. Tip: download a fresh backup first if you might want the current family back.</p>
+      <p id="restoreStatus" class="hint" hidden></p>
       <div id="childrenGrid" class="grid"></div>
       <div class="card">
         <h3>Add a child</h3>
@@ -65,7 +75,7 @@
       <h2>Alerts</h2>
       <p>You are notified which word was used and which child — plus time and broad place. You do not read the message. Talk with your child about it.</p>
       <h3>Arrivals</h3>
-      <p class="hint">When a child arrives at a safe place, you are notified here.</p>
+      <p class="hint">When a child arrives at a safe place, you are notified here. Arrival and alert records are permanent — once written they cannot be changed or deleted, so the history is always there to come back to.</p>
       <div id="arrivalsList"></div>
       <h3>Watch-word alerts</h3>
       <p class="hint">Self-harm alerts: Kids Helpline 1800 55 1800 · Lifeline 13 11 14 · If a child may be in immediate danger, call 000.</p>
@@ -89,7 +99,7 @@
         <select id="wordTier"><option value="red">Red — notify immediately</option><option value="amber">Amber — review</option></select>
         <button type="submit">Add word</button>
       </form>
-      <button id="restoreBtn" class="secondary">Restore all defaults</button>
+      <button id="restoreDefaultsBtn" class="secondary">Restore all defaults</button>
       <p style="margin-top:1rem"><label class="field" style="display:block;max-width:420px">Search watch words
         <input id="wordSearch" type="search" placeholder="Search all words, e.g. bully, suicide, nude…" autocomplete="off">
       </label></p>

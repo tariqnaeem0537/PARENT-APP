@@ -1,8 +1,25 @@
 # Local backend — Beso
 
 A real backend API + parent dashboard that runs on Shaun's Mac with **no
-cloud account and no credentials to create**. Express + SQLite
-(`server/data/connected-not-consumed.db`, git-ignored).
+cloud account and no credentials to create**. Express + **MySQL**
+(open source), running on the same computer.
+
+Shaun asked for this on 2026-12-20: information saved in a database he
+can retrieve at any time, with records that are **not changeable**.
+So:
+
+- Everything lives in a MySQL database (default name `beso`), created
+  automatically on first start. Stop the server, restart it next week —
+  the data is all still there.
+- **Alert and arrival records are permanent.** Once written they cannot
+  be edited or deleted — not from the dashboard, not from the API, and
+  not even directly in the database (triggers in `schema.sql` refuse).
+  Acknowledging an alert writes a separate acknowledgement record; the
+  alert itself never changes. The single exception is restoring a
+  backup, which replaces the whole family in one transaction.
+- The old SQLite file (`server/data/connected-not-consumed.db`) is no
+  longer used and is left untouched. To bring an old family across,
+  download a backup from the old version and restore it here.
 
 > **Local only.** This is for building and testing at home. The
 > recommended production path is still **Supabase in the Sydney region**
@@ -17,9 +34,8 @@ cloud account and no credentials to create**. Express + SQLite
   macOS Monterey 12.7.6 with `Symbol not found:
   (__ZNSt3__122__libcpp_verbose_abortEPKcz)` / `Abort trap: 6` — those
   binaries were built against a newer C++ library than Monterey has.
-- This backend was rebuilt (2026-12-06) to use **sql.js** — SQLite
-  compiled to WebAssembly, pure JavaScript, no native add-ons and no
-  `node:sqlite` (which needed Node 22+) — so it runs on **Node 20**.
+- This backend uses **mysql2** — a pure-JavaScript MySQL driver, no
+  native add-ons to compile — so it runs on **Node 20**.
 - Install **Node v20.20.2** for Intel Macs from the official archive:
   https://nodejs.org/en/download/archive/v20.20.2
   — on that page, download the **macOS x64 `.pkg`** installer and run
@@ -32,30 +48,74 @@ cloud account and no credentials to create**. Express + SQLite
   backend is for home testing only — the production Supabase move is
   still the right path for real families.
 
-## Run it (verified 2026-12-06 under Node 20.20.2 — see "Verified" below)
+## MySQL on this iMac (Monterey 12.7.6, Intel) — the easy way: MAMP
+
+Current MySQL downloads from Oracle target newer macOS versions, so
+the simplest verified route on Monterey is **MAMP** (free): it still
+supports macOS 11 or later, has an Intel build, and includes
+MySQL 8.0. You do not need its Apache/PHP parts — Beso only uses its
+MySQL server.
+
+1. Download MAMP from https://www.mamp.info/ — choose the **Intel**
+   package (this iMac is Intel, not Apple silicon) — and install it.
+2. Open MAMP and click **Start**. That starts its MySQL server.
+   (Leave MAMP running while you use Beso; stop it when you are done.)
+3. In MAMP's settings, make sure MySQL 8.0 is the selected MySQL
+   version if it offers a choice between 5.7 and 8.0.
+4. Tell Beso how to sign in. Copy `.env.example` to `.env` in this
+   `server/` folder and set:
+   ```
+   DB_PORT=8889
+   DB_USER=root
+   DB_PASSWORD=root
+   ```
+   (8889 and root/root are MAMP's defaults. `DB_HOST` and `DB_NAME`
+   can stay at their defaults: `127.0.0.1` and `beso`.)
+5. Start Beso as below. It creates the `beso` database and all its
+   tables itself — you do not need to create anything in MAMP.
+
+Alternative: Oracle's archived MySQL 8.0.33 **macOS 13 (x86, 64-bit)**
+DMG from https://downloads.mysql.com/archives/community/ — Oracle
+notes Ventura (13) packages are compatible with Monterey (12). That
+installs MySQL on the standard port 3306 with a root password you set
+during installation; put those in `.env` instead (`DB_PORT=3306`).
+
+If MySQL is not running or the password is wrong, Beso stops with a
+plain-English message saying what to check — no stack trace.
+
+## Run it
 
 ```bash
 cd connected-not-consumed-app/server
-npm install        # Express + sql.js (pure JS/WASM — nothing to compile)
+npm install        # Express + mysql2 (pure JS — nothing to compile)
 npm start          # http://127.0.0.1:3000/  — dashboard + API
 ```
 
+- MySQL must be running first (MAMP → Start). Settings live in
+  `server/.env` (see `.env.example`); environment variables override it.
 - Port: `3000` by default. Change with `PORT=4000 npm start`.
-- Host: binds `127.0.0.1` by default (this Mac only). For a real phone on
-  the same home Wi-Fi, set `HOST=0.0.0.0` in `server/.env` — trusted
-  home network only — and point the app at the Mac's LAN address
-  (see `.env.example`).
-- Database file: `server/data/connected-not-consumed.db`. Delete it to
-  start over; demo data is re-seeded on the next start.
-- Stop with Ctrl-C.
+- Host: binds `127.0.0.1` by default (this Mac only). For a real phone
+  on the same home Wi-Fi, set `HOST=0.0.0.0` in `server/.env` — trusted
+  home network only — and point the app at the Mac's LAN address.
+- Database: `beso` by default (`DB_NAME` in `.env`). To start over,
+  stop Beso, drop the `beso` database (e.g. in MAMP's phpMyAdmin), and
+  start again — demo data is re-seeded on the next start. **Careful:**
+  dropping the database deletes the permanent alert/arrival history
+  too. Download a backup first if it matters.
+- Stop with Ctrl-C. Your data stays in MySQL.
 
 ## Dashboard
 
 Open http://localhost:3000/ in a browser. It is plain HTML/CSS/JS
 (`server/public/`, no build step) and talks to the real API — no fake
 data. It has: sign-in / sign-up, family dashboard with child cards,
-child detail (today's usage, controls, location & safe places), alerts,
-watch-words manager, and pairing-code generation.
+child detail (today's usage, controls, messages, location & safe
+places), alerts and arrivals, watch-words manager, pairing-code
+generation, and one-tap backup download / restore.
+
+Alert and arrival records have **no delete button** — they are
+permanent. Acknowledge an alert to clear it from the badge; the
+record stays in the history.
 
 Demo login (demo only — delete this account before any real use):
 
@@ -78,25 +138,38 @@ for parent routes. Full endpoint list:
 | `POST /api/auth/login` | Returns a 30-day bearer token |
 | `POST /api/auth/logout` · `GET /api/auth/me` | End session / who am I |
 | `GET /api/families` · `PATCH /api/families/:id` | List / rename family |
+| `GET /api/backup` | Download the whole family as a JSON backup |
+| `POST /api/backup/restore` | Restore a backup (replaces the family, one transaction) |
 | `GET /api/children` · `POST /api/children` | List / add a child (age 4–17) |
-| `GET /api/children/:id` | Child + today's usage, latest location, unacknowledged alerts |
+| `GET /api/children/:id` | Child + today's usage, latest arrival, unacknowledged alerts |
 | `PATCH /api/children/:id` | Name, age, device, daily limit, internet on/off, downtime |
 | `DELETE /api/children/:id` | Remove a child (and their data) |
 | `GET /api/children/:id/rules` · `POST …/rules` | Per-app rules |
 | `PATCH /api/rules/:id` · `DELETE /api/rules/:id` | Change / delete a rule |
 | `POST /api/alerts` | Create an alert (parent token or child device token) |
 | `GET /api/alerts` | List alerts (`?childId=&acknowledged=&tier=`) |
-| `POST /api/alerts/:id/acknowledge` | Acknowledge an alert |
+| `POST /api/alerts/:id/acknowledge` | Acknowledge an alert (record itself never changes) |
+| `DELETE /api/alerts/:id` | Always refused (403) — alert records are permanent |
+| `POST /api/children/:id/messages` · `GET …/messages` | Parent-to-child messages |
+| `GET /api/child/messages` | Child's phone fetches messages (marks delivered) |
+| `POST /api/children/:id/messages/:mid/read` | Child tapped "Got it" |
 | `GET /api/watch-words` · `GET /api/watch-words/groups` | List words / groups |
 | `POST /api/watch-words` | Add a custom word (duplicates rejected) |
-| `PATCH /api/watch-words/:id` | Enable / disable a word |
+| `PATCH /api/watch-words/:id` | Edit / enable / disable a word |
 | `DELETE /api/watch-words/:id` | Remove any word, including defaults |
 | `POST /api/watch-words/restore-defaults` | Restore missing defaults (optionally one group) |
-| `GET /api/children/:id/places` · `POST …/places` · `DELETE /api/places/:id` | Safe places |
+| `GET /api/children/:id/places` · `POST …/places` | Safe places (street addresses only) |
+| `PATCH /api/places/:id` · `DELETE /api/places/:id` | Edit / remove a safe place |
+| `GET /api/child/places` | Child can see safe places (read-only) |
+| `GET /api/arrivals` | Arrival notices |
+| `DELETE /api/arrivals/:id` | Always refused (403) — arrival records are permanent |
+| `POST /api/children/:id/places/:pid/test-arrival` | Dashboard test button |
 | `POST /api/children/:id/locations` | Report a location (parent or device token) |
 | `GET /api/children/:id/location/latest` · `GET …/locations?days=1` | Latest / history |
 | `GET /api/children/:id/usage` · `GET …/usage/week` | Today's usage / 7-day totals |
 | `POST /api/children/:id/usage` | Report app usage (parent or device token) |
+| `POST /api/children/:id/usage/remove` · `…/usage/limit` · `…/usage/reset-limits` | Today-list edits |
+| `POST /api/children/:id/app-order` | Save the parent's app-list order |
 | `POST /api/children/:id/pairing/generate` | New 6-digit code (returned once) |
 | `POST /api/pairing/verify` | Child enters the code — no parent token needed |
 
@@ -106,8 +179,12 @@ for parent routes. Full endpoint list:
   `POST /api/alerts` rejects any body containing `messageText`, `message`,
   `content`, `text`, `body`, `sender`, `recipient`, `to`, `from`,
   `conversation`, `chat`, `screenshot`, `photo`, `image` or `url` with a
-  400 error. There is no such column in the database — see `db.js` and
-  `../src/lib/privacy.ts`.
+  400 error. There is no such column in the database — see `schema.sql`
+  and `../src/lib/privacy.ts`. The same check applies to backup restores.
+- Watch words are confidential: parent sign-in only, no child endpoint.
+- Safe places are street addresses only on screen and in backups.
+  Coordinates are looked up in the background when a place is saved,
+  purely so arrival alerts can work, and are never returned.
 - Pairing codes: the server generates a 6-digit code and stores **only its
   SHA-256 hash**. 10-minute expiry, 3 attempts, single-use. A verified
   code marks the child paired and returns a device token, scoped to that
@@ -119,6 +196,25 @@ for parent routes. Full endpoint list:
 - A parent can only see their own family: every family-scoped query is
   checked against the signed-in parent.
 
+## Permanent records — how "not changeable" works
+
+- `alerts` and `arrivals` rows can never be UPDATEd or DELETEd.
+  Triggers in `schema.sql` (`trg_alerts_no_update`, `trg_alerts_no_delete`,
+  `trg_arrivals_no_update`, `trg_arrivals_no_delete`) reject the change
+  with an error, whoever tries it — dashboard, API, or someone typing
+  SQL directly.
+- Acknowledging an alert inserts a row into `alert_acknowledgements`
+  (who, when). The alert record is untouched.
+- The one exception is **backup restore**: it sets
+  `@beso_allow_restore = 1` on its own connection inside a transaction
+  while it replaces the family with the backup file, then clears it.
+  Nothing else in the code sets that variable.
+- Honest limit: MySQL foreign-key `ON DELETE CASCADE` does not fire
+  triggers, so deleting a whole child (or the whole database) still
+  removes that child's history along with the profile. That is the
+  parent removing the child entirely — there is no way to quietly edit
+  or delete an individual alert or arrival record.
+
 ## Internet blocking — honest wording
 
 The dashboard and API say: **“Parent can block browsing and set
@@ -128,46 +224,56 @@ UsageStats/Accessibility/VPN on Android). There is **no system-wide
 internet kill switch** from a third-party app, and this backend does not
 claim one.
 
-## Verified (2026-12-06, under Node v20.20.2 — NOT the system Node 24)
+## Verified
 
-Run with a Node 20 binary downloaded to /tmp (v20.20.2, Linux x64 —
-the Mac equivalent is the v20.20.2 macOS x64 .pkg above), from a clean
-database directory, `DB_DIR=/tmp/cnc-test PORT=3100 node server.js`:
+Verified live on 2026-12-20 against both **MySQL 8.0.40** (the
+version family MAMP ships) and **MariaDB 10.11.10**, throwaway
+databases, 56 checks each, all passing:
 
-```bash
-npm install
-npm start
-curl http://127.0.0.1:3000/api/health
-```
+- First start creates the database, 16 tables and 4 permanent-record
+  triggers, and seeds the demo family; restart does not re-seed and
+  data persists.
+- Demo login, children, child detail, alerts list/filter, alert
+  create + acknowledge (idempotent), privacy guard rejecting
+  `messageText` and storing nothing.
+- Watch words: 43 defaults, parent-only, add (including non-English
+  words — utf8mb4), duplicate rejected, delete.
+- Pairing: generate, wrong code counts an attempt, verify returns a
+  device token, code is single-use; child places read-only with no
+  coordinates returned.
+- Places (address only), test arrival, messages, usage today/week,
+  rules, app order.
+- Backup download (no password hashes, token hashes or coordinates),
+  restore rejecting a backup with a forbidden alert field without
+  touching existing data, and a real restore bringing back children,
+  places, watch words, alerts and acknowledgements, children unpaired.
+- **Immutability, direct in SQL:** UPDATE and DELETE on `alerts` and
+  `arrivals` are refused by the triggers with "records are permanent";
+  the API delete routes return 403; the dashboard has no delete
+  buttons for them.
+- With MySQL not running, the server stops with a plain-English
+  message (what to check: MAMP started, port, password) and no stack
+  trace.
 
-Results (all passed):
-
-- `GET /api/health` → `{"ok":true,"service":"connected-not-consumed",...}`
-- Demo login (`POST /api/auth/login`, demo@connectednotconsumed.app) → token issued, family returned
-- `GET /api/children` → Mia and Jack (seeded demo children)
-- `GET /api/children/:id` (Mia) → 145 min today across 6 apps, latest location, 1 unacknowledged alert
-- `GET /api/alerts` → 4 seeded demo alerts, notification-only fields only
-- `GET /api/watch-words` → 43 default watch words in 6 groups
-- `GET /api/children/:id/usage/week` → 2 days of totals; `GET …/places` → Mia's 3 safe places
-- `POST /api/children/:id/pairing/generate` → 6-digit code returned once, with 10-minute expiry
-- `POST /api/pairing/verify` with a wrong code → 400, attempt counted; with the right code → child marked paired, device token returned; reusing the same code → 400
-- `POST /api/alerts` with a `messageText` field → 400, rejected by the privacy guard, nothing stored
-- `POST /api/auth/signup` → 201, new family created with the 43 default watch words
-- Dashboard at http://localhost:3000/ → 200, and `app.js` / `styles.css` → 200
-- Persistence: after pairing Jack and adding a custom watch word, the server was stopped and restarted on the same database — Jack stayed paired and the custom word was still there (44 words)
-- Old database files: a SQLite file created by the old `node:sqlite` version was loaded by the new sql.js code with no re-seeding — its parent login worked and its child was listed. (Shaun starts fresh, so this is a bonus, not a requirement.)
-- The previous build's verified results under Node 24 are superseded by the Node 20 run above.
+Not yet verified: running on Shaun's actual iMac (Node 20.20.2 +
+MAMP on Monterey) — mysql2 is pure JavaScript with no native add-ons
+and supports Node >= 8, and the code uses no Node features newer than
+20, but the first run on the iMac is still the real proof. The
+dashboard was checked as served HTML/JS plus API behaviour, not by
+clicking through it in a browser.
 
 ## Files
 
 | File | What it is |
 |---|---|
 | `server.js` | Express app — all routes, auth, privacy guard |
-| `db.js` | SQLite setup + schema (mirrors `src/backend/schema.sql`), via sql.js (pure-JS/WASM, Node 20) — the DB is loaded from disk on start and written back after every write |
+| `db.js` | MySQL connection pool (mysql2, pure JS, Node 20), config from `.env`, schema creation, transactions |
+| `schema.sql` | The full MySQL schema: tables, indexes, permanent-record triggers |
 | `seed.js` | Demo family, Mia/Jack, 43 default watch words, demo usage/places/alerts |
 | `auth.js` | scrypt passwords, bearer sessions, child device tokens |
 | `public/index.html` · `public/app.js` · `public/styles.css` | Parent dashboard (no build step) |
-| `package.json` | Express + sql.js — no native add-ons, no `node:sqlite`; Node >= 20 |
+| `.env.example` | Copy to `.env` — MySQL sign-in details (MAMP defaults shown) |
+| `package.json` | Express + mysql2 — no native add-ons; Node >= 20 |
 
 ## What this does NOT do yet
 
@@ -178,6 +284,6 @@ Results (all passed):
 - No iOS Screen Time / Android enforcement — those native modules are
   still stubs in `src/native/`. This backend stores the rules; the phone
   enforces them once the native work is built.
-- No production hosting, backups, or RLS — those come with the Supabase
+- No production hosting or RLS — those come with the Supabase
   (Sydney) move. Do not put real families' data on this local server
   outside the home.

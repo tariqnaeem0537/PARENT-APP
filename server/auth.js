@@ -27,39 +27,39 @@ function sha256(value) {
 }
 
 /** Create a session for a parent and return the plain token (shown once). */
-function createSession(parentId) {
+async function createSession(parentId) {
   const token = crypto.randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
-  db.prepare('INSERT INTO sessions (token_hash, parent_id, expires_at) VALUES (?, ?, ?)')
-    .run(sha256(token), parentId, expiresAt);
+  await db.run('INSERT INTO sessions (token_hash, parent_id, expires_at) VALUES (?, ?, ?)',
+    [sha256(token), parentId, expiresAt]);
   return { token, expiresAt };
 }
 
 /** Look up a parent from a bearer token. Returns null if invalid/expired. */
-function parentFromToken(token) {
+async function parentFromToken(token) {
   if (!token) return null;
-  const row = db.prepare('SELECT parent_id, expires_at FROM sessions WHERE token_hash = ?')
-    .get(sha256(token));
+  const row = await db.get('SELECT parent_id, expires_at FROM sessions WHERE token_hash = ?',
+    [sha256(token)]);
   if (!row || new Date(row.expires_at).getTime() < Date.now()) return null;
-  return db.prepare('SELECT id, email, created_at FROM parents WHERE id = ?').get(row.parent_id) || null;
+  return (await db.get('SELECT id, email, created_at FROM parents WHERE id = ?', [row.parent_id])) || null;
 }
 
-function deleteSession(token) {
-  if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
+async function deleteSession(token) {
+  if (token) await db.run('DELETE FROM sessions WHERE token_hash = ?', [sha256(token)]);
 }
 
 /** A child's device token, issued when a pairing code is verified. */
-function createDeviceToken(childId, familyId) {
+async function createDeviceToken(childId, familyId) {
   const token = `child_${crypto.randomBytes(24).toString('hex')}`;
-  db.prepare('INSERT INTO device_tokens (token_hash, child_id, family_id) VALUES (?, ?, ?)')
-    .run(sha256(token), childId, familyId);
+  await db.run('INSERT INTO device_tokens (token_hash, child_id, family_id) VALUES (?, ?, ?)',
+    [sha256(token), childId, familyId]);
   return token;
 }
 
-function childFromDeviceToken(token) {
+async function childFromDeviceToken(token) {
   if (!token || !token.startsWith('child_')) return null;
-  const row = db.prepare('SELECT child_id, family_id FROM device_tokens WHERE token_hash = ?')
-    .get(sha256(token));
+  const row = await db.get('SELECT child_id, family_id FROM device_tokens WHERE token_hash = ?',
+    [sha256(token)]);
   return row || null;
 }
 
