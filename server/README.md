@@ -18,8 +18,11 @@ So:
   alert itself never changes. The single exception is restoring a
   backup, which replaces the whole family in one transaction.
 - The old SQLite file (`server/data/connected-not-consumed.db`) is no
-  longer used and is left untouched. To bring an old family across,
-  download a backup from the old version and restore it here.
+  longer used by the server and is left untouched. The old version
+  never had a backup-download button, so to bring an old family
+  across use the migration steps below ("Moving your existing data
+  from the old version") — they work after pulling this version, and
+  the old file itself is only read, never changed.
 
 > **Local only.** This is for building and testing at home. The
 > recommended production path is still **Supabase in the Sydney region**
@@ -87,7 +90,7 @@ plain-English message saying what to check — no stack trace.
 
 ```bash
 cd connected-not-consumed-app/server
-npm install        # Express + mysql2 (pure JS — nothing to compile)
+npm install        # Express + mysql2 + sql.js (pure JS — nothing to compile)
 npm start          # http://127.0.0.1:3000/  — dashboard + API
 ```
 
@@ -103,6 +106,84 @@ npm start          # http://127.0.0.1:3000/  — dashboard + API
   dropping the database deletes the permanent alert/arrival history
   too. Download a backup first if it matters.
 - Stop with Ctrl-C. Your data stays in MySQL.
+
+## Moving your existing data from the old version
+
+If you used the old version of Beso (the one that kept its data in a
+file, `server/data/connected-not-consumed.db`), this moves everything
+— your account, children, safe places, watch words, alerts, arrivals,
+messages and usage — into MySQL. You only do this once. The old file
+is only read, never changed, so keep it as a backup until you are
+happy everything arrived.
+
+1. Install **MAMP** (Intel package) as above, open it and click
+   **Start**.
+2. Get the new code: `cd PARENT-APP && git pull`
+3. Create `server/.env` from `.env.example` with MAMP's settings:
+   ```
+   DB_PORT=8889
+   DB_USER=root
+   DB_PASSWORD=root
+   DB_NAME=beso
+   ```
+4. Install and migrate:
+   ```bash
+   cd server
+   npm install
+   node migrate-sqlite-to-mysql.js
+   ```
+   It prints a summary of what was copied. If the MySQL database
+   already contains real data it refuses to run, so it cannot
+   overwrite anything by accident.
+5. Start Beso: `npm start`, then sign in with your **existing email
+   and password** — your account was copied across (old sign-in
+   sessions were not, so everyone signs in fresh).
+
+Children come across **unpaired** (pairing codes are never copied),
+so pair each child's phone again from the dashboard afterwards.
+
+One dependency note: `sql.js` is in `package.json` solely so this
+one-time migration can read the old database file. Once you have
+migrated, it can be removed (`npm uninstall sql.js`) — Beso itself
+does not use it.
+
+### Alternative: bring one family across via a backup file
+
+If you would rather move one family at a time (for example, your own
+family but not the demo family), `migrate-old-sqlite.js` reads the
+old database file — read-only, the old file is never changed — and
+writes a normal Beso backup file, `beso-backup-from-old-database.json`,
+which you then restore in the dashboard. In order:
+
+```bash
+cd connected-not-consumed-app/server
+npm install
+npm run migrate-old -- --list   # see which families the old database holds
+npm run migrate-old             # one family: writes the backup file
+# More than one family? It will not guess — choose yours:
+npm run migrate-old -- --family 2
+# (or by the email you signed in with: --family you@example.com)
+```
+
+Then:
+
+1. Make sure MySQL is running (MAMP → Start) and `server/.env` is set
+   up as above, then start Beso: `npm start`.
+2. Open http://localhost:3000/ and sign in (or sign up — restoring
+   replaces the family of whoever is signed in; your sign-in itself
+   is not in the backup file).
+3. In the dashboard, use **Restore backup** and pick
+   `beso-backup-from-old-database.json`.
+4. Children come back **unpaired**, so pair each child's phone again
+   afterwards.
+
+The backup file contains your family's data (children, watch words,
+alerts), so keep it private — do not email it around or commit it to
+GitHub (it is git-ignored). It never contains passwords, pairing
+codes, place coordinates or GPS history. The script will not
+overwrite an existing backup file unless you add `--force`. And if
+you somehow already have a Beso backup JSON file from before, that
+works too — just restore it in step 3 and skip the script.
 
 ## Dashboard
 
@@ -273,7 +354,8 @@ clicking through it in a browser.
 | `auth.js` | scrypt passwords, bearer sessions, child device tokens |
 | `public/index.html` · `public/app.js` · `public/styles.css` | Parent dashboard (no build step) |
 | `.env.example` | Copy to `.env` — MySQL sign-in details (MAMP defaults shown) |
-| `package.json` | Express + mysql2 — no native add-ons; Node >= 20 |
+| `migrate-old-sqlite.js` | One-time: reads the old SQLite file (read-only) and writes a Beso backup JSON to restore in the dashboard (`npm run migrate-old`) |
+| `package.json` | Express + mysql2 (+ sql.js for the one-time migration) — no native add-ons; Node >= 20 |
 
 ## What this does NOT do yet
 
