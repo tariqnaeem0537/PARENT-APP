@@ -1,22 +1,24 @@
 # Local backend — Beso
 
 A real backend API + parent dashboard that runs on Shaun's Mac with **no
-cloud account and no credentials to create**. Express + **MySQL**
+cloud account and no credentials to create**. Express + **PostgreSQL**
 (open source), running on the same computer.
 
 Shaun asked for this on 2026-12-20: information saved in a database he
 can retrieve at any time, with records that are **not changeable**.
 So:
 
-- Everything lives in a MySQL database (default name `beso`), created
-  automatically on first start. Stop the server, restart it next week —
-  the data is all still there.
+- Everything lives in a PostgreSQL database (default name
+  `parent-app-db`), created automatically on first start. Stop the
+  server, restart it next week — the data is all still there.
 - **Alert and arrival records are permanent.** Once written they cannot
   be edited or deleted — not from the dashboard, not from the API, and
   not even directly in the database (triggers in `schema.sql` refuse).
   Acknowledging an alert writes a separate acknowledgement record; the
-  alert itself never changes. The single exception is restoring a
-  backup, which replaces the whole family in one transaction.
+  alert itself never changes. The exceptions are the paths that
+  replace or remove a whole family, child or place (restoring a
+  backup, deleting a child profile or a safe place) — see
+  "Permanent records" below.
 - The old SQLite file (`server/data/connected-not-consumed.db`) is no
   longer used by the server and is left untouched. The old version
   never had a backup-download button, so to bring an old family
@@ -37,8 +39,9 @@ So:
   macOS Monterey 12.7.6 with `Symbol not found:
   (__ZNSt3__122__libcpp_verbose_abortEPKcz)` / `Abort trap: 6` — those
   binaries were built against a newer C++ library than Monterey has.
-- This backend uses **mysql2** — a pure-JavaScript MySQL driver, no
-  native add-ons to compile — so it runs on **Node 20**.
+- This backend uses **pg** (node-postgres) — a pure-JavaScript
+  PostgreSQL driver, no native add-ons to compile — so it runs on
+  **Node 20**.
 - Install **Node v20.20.2** for Intel Macs from the official archive:
   https://nodejs.org/en/download/archive/v20.20.2
   — on that page, download the **macOS x64 `.pkg`** installer and run
@@ -51,90 +54,92 @@ So:
   backend is for home testing only — the production Supabase move is
   still the right path for real families.
 
-## MySQL on this iMac (Monterey 12.7.6, Intel) — the easy way: MAMP
+## PostgreSQL on this iMac (Monterey 12.7.6, Intel) — the easy way: DBngin
 
-Current MySQL downloads from Oracle target newer macOS versions, so
-the simplest verified route on Monterey is **MAMP** (free): it still
-supports macOS 11 or later, has an Intel build, and includes
-MySQL 8.0. You do not need its Apache/PHP parts — Beso only uses its
-MySQL server.
+Shaun chose PostgreSQL on 2026-12-21. Current downloads from Oracle
+and others target newer macOS versions, so the simple verified route
+on Monterey is **DBngin** (free, no Pro version or trial): it supports
+Intel Macs from macOS 10.13 up and runs a local PostgreSQL server
+with one click.
 
-1. Download MAMP from https://www.mamp.info/ — choose the **Intel**
-   package (this iMac is Intel, not Apple silicon) — and install it.
-2. Open MAMP and click **Start**. That starts its MySQL server.
-   (Leave MAMP running while you use Beso; stop it when you are done.)
-3. In MAMP's settings, make sure MySQL 8.0 is the selected MySQL
-   version if it offers a choice between 5.7 and 8.0.
-4. Tell Beso how to sign in. Copy `.env.example` to `.env` in this
+1. Download DBngin from https://dbngin.com/download and drag it into
+   **Applications**.
+2. Open DBngin and create a new server: choose **PostgreSQL**, port
+   **5432**, then start it. (Leave it running while you use Beso;
+   stop it when you are done.)
+3. Tell Beso how to sign in. Copy `.env.example` to `.env` in this
    `server/` folder and set:
    ```
-   DB_PORT=8889
-   DB_USER=root
-   DB_PASSWORD=root
+   DB_HOST=127.0.0.1
+   DB_PORT=5432
+   DB_USER=postgres
+   DB_PASSWORD=
+   DB_NAME=parent-app-db
    ```
-   (8889 and root/root are MAMP's defaults. `DB_HOST` and `DB_NAME`
-   can stay at their defaults: `127.0.0.1` and `beso`.)
-5. Start Beso as below. It creates the `beso` database and all its
-   tables itself — you do not need to create anything in MAMP.
+   (DBngin's defaults are user `postgres` with a blank password.)
+   A single connection string works instead:
+   `DATABASE_URL=postgresql://postgres@127.0.0.1:5432/parent-app-db`
+   — if `DB_NAME` is also set, it wins for the database name.
+4. Start Beso as below. It creates the `parent-app-db` database and
+   all its tables itself — if you already created that database in
+   DBngin, it is used as-is. You do not need to create anything by
+   hand.
 
-Alternative: Oracle's archived MySQL 8.0.33 **macOS 13 (x86, 64-bit)**
-DMG from https://downloads.mysql.com/archives/community/ — Oracle
-notes Ventura (13) packages are compatible with Monterey (12). That
-installs MySQL on the standard port 3306 with a root password you set
-during installation; put those in `.env` instead (`DB_PORT=3306`).
-
-If MySQL is not running or the password is wrong, Beso stops with a
-plain-English message saying what to check — no stack trace.
+If PostgreSQL is not running or the password is wrong, Beso stops
+with a plain-English message saying what to check — no stack trace.
 
 ## Run it
 
 ```bash
 cd connected-not-consumed-app/server
-npm install        # Express + mysql2 + sql.js (pure JS — nothing to compile)
+npm install        # Express + pg + sql.js (pure JS — nothing to compile)
 npm start          # http://127.0.0.1:3000/  — dashboard + API
 ```
 
-- MySQL must be running first (MAMP → Start). Settings live in
-  `server/.env` (see `.env.example`); environment variables override it.
+- PostgreSQL must be running first (DBngin → Start). Settings live
+  in `server/.env` (see `.env.example`); environment variables
+  override it.
 - Port: `3000` by default. Change with `PORT=4000 npm start`.
 - Host: binds `127.0.0.1` by default (this Mac only). For a real phone
   on the same home Wi-Fi, set `HOST=0.0.0.0` in `server/.env` — trusted
   home network only — and point the app at the Mac's LAN address.
-- Database: `beso` by default (`DB_NAME` in `.env`). To start over,
-  stop Beso, drop the `beso` database (e.g. in MAMP's phpMyAdmin), and
-  start again — demo data is re-seeded on the next start. **Careful:**
-  dropping the database deletes the permanent alert/arrival history
-  too. Download a backup first if it matters.
-- Stop with Ctrl-C. Your data stays in MySQL.
+- Database: `parent-app-db` by default (`DB_NAME` in `.env`). To
+  start over, stop Beso, delete the `parent-app-db` database in
+  DBngin, and start again — demo data is re-seeded on the next
+  start. **Careful:** deleting the database deletes the permanent
+  alert/arrival history too. Download a backup first if it matters.
+- Stop with Ctrl-C. Your data stays in PostgreSQL.
 
 ## Moving your existing data from the old version
 
 If you used the old version of Beso (the one that kept its data in a
 file, `server/data/connected-not-consumed.db`), this moves everything
 — your account, children, safe places, watch words, alerts, arrivals,
-messages and usage — into MySQL. You only do this once. The old file
+messages and usage — into PostgreSQL. You only do this once. The
+old file
 is only read, never changed, so keep it as a backup until you are
 happy everything arrived.
 
-1. Install **MAMP** (Intel package) as above, open it and click
-   **Start**.
+1. Install **DBngin** as above, create a PostgreSQL server on port
+   5432 and start it.
 2. Get the new code: `cd PARENT-APP && git pull`
-3. Create `server/.env` from `.env.example` with MAMP's settings:
+3. Create `server/.env` from `.env.example` with DBngin's settings:
    ```
-   DB_PORT=8889
-   DB_USER=root
-   DB_PASSWORD=root
-   DB_NAME=beso
+   DB_HOST=127.0.0.1
+   DB_PORT=5432
+   DB_USER=postgres
+   DB_PASSWORD=
+   DB_NAME=parent-app-db
    ```
 4. Install and migrate:
    ```bash
    cd server
    npm install
-   node migrate-sqlite-to-mysql.js
+   node migrate-sqlite-to-postgres.js
    ```
-   It prints a summary of what was copied. If the MySQL database
-   already contains real data it refuses to run, so it cannot
-   overwrite anything by accident.
+   It prints a summary of what was copied. If the PostgreSQL
+   database already contains real data it refuses to run, so it
+   cannot overwrite anything by accident.
 5. Start Beso: `npm start`, then sign in with your **existing email
    and password** — your account was copied across (old sign-in
    sessions were not, so everyone signs in fresh).
@@ -146,44 +151,6 @@ One dependency note: `sql.js` is in `package.json` solely so this
 one-time migration can read the old database file. Once you have
 migrated, it can be removed (`npm uninstall sql.js`) — Beso itself
 does not use it.
-
-### Alternative: bring one family across via a backup file
-
-If you would rather move one family at a time (for example, your own
-family but not the demo family), `migrate-old-sqlite.js` reads the
-old database file — read-only, the old file is never changed — and
-writes a normal Beso backup file, `beso-backup-from-old-database.json`,
-which you then restore in the dashboard. In order:
-
-```bash
-cd connected-not-consumed-app/server
-npm install
-npm run migrate-old -- --list   # see which families the old database holds
-npm run migrate-old             # one family: writes the backup file
-# More than one family? It will not guess — choose yours:
-npm run migrate-old -- --family 2
-# (or by the email you signed in with: --family you@example.com)
-```
-
-Then:
-
-1. Make sure MySQL is running (MAMP → Start) and `server/.env` is set
-   up as above, then start Beso: `npm start`.
-2. Open http://localhost:3000/ and sign in (or sign up — restoring
-   replaces the family of whoever is signed in; your sign-in itself
-   is not in the backup file).
-3. In the dashboard, use **Restore backup** and pick
-   `beso-backup-from-old-database.json`.
-4. Children come back **unpaired**, so pair each child's phone again
-   afterwards.
-
-The backup file contains your family's data (children, watch words,
-alerts), so keep it private — do not email it around or commit it to
-GitHub (it is git-ignored). It never contains passwords, pairing
-codes, place coordinates or GPS history. The script will not
-overwrite an existing backup file unless you add `--force`. And if
-you somehow already have a Beso backup JSON file from before, that
-works too — just restore it in step 3 and skip the script.
 
 ## Dashboard
 
@@ -286,15 +253,18 @@ for parent routes. Full endpoint list:
   SQL directly.
 - Acknowledging an alert inserts a row into `alert_acknowledgements`
   (who, when). The alert record is untouched.
-- The one exception is **backup restore**: it sets
-  `@beso_allow_restore = 1` on its own connection inside a transaction
-  while it replaces the family with the backup file, then clears it.
-  Nothing else in the code sets that variable.
-- Honest limit: MySQL foreign-key `ON DELETE CASCADE` does not fire
-  triggers, so deleting a whole child (or the whole database) still
-  removes that child's history along with the profile. That is the
-  parent removing the child entirely — there is no way to quietly edit
-  or delete an individual alert or arrival record.
+- The exceptions are the paths that replace or remove a whole
+  family, child or place — **backup restore**, the one-time SQLite
+  migration clean-out, **deleting a child profile**, and **deleting
+  a safe place**. Those set the session setting
+  `beso.allow_restore = 'on'` inside their transaction (SET LOCAL,
+  so it ends with the transaction and can never leak). Nothing else
+  in the code sets it.
+- Honest limit: deleting a whole child profile (or the whole
+  database) still removes that child's history along with the
+  profile. That is the parent removing the child entirely — there
+  is no way to quietly edit or delete an individual alert or
+  arrival record.
 
 ## Internet blocking — honest wording
 
@@ -307,39 +277,52 @@ claim one.
 
 ## Verified
 
-Verified live on 2026-12-20 against both **MySQL 8.0.40** (the
-version family MAMP ships) and **MariaDB 10.11.10**, throwaway
-databases, 56 checks each, all passing:
+Verified live on 2026-12-21 against **PostgreSQL 19.0** (throwaway
+database, hyphenated name `parent-app-db` exactly as on Shaun's
+iMac), 81 API/unit checks plus 21 migration checks, all passing:
 
-- First start creates the database, 16 tables and 4 permanent-record
-  triggers, and seeds the demo family; restart does not re-seed and
-  data persists.
+- First start creates the `parent-app-db` database, 16 tables and 4
+  permanent-record triggers, and seeds the demo family; restart does
+  not re-seed and data persists. Restarting with a `DATABASE_URL`
+  connection string (plus `DB_NAME=parent-app-db`) also verified.
 - Demo login, children, child detail, alerts list/filter, alert
   create + acknowledge (idempotent), privacy guard rejecting
   `messageText` and storing nothing.
 - Watch words: 43 defaults, parent-only, add (including non-English
-  words — utf8mb4), duplicate rejected, delete.
+  words), duplicate rejected, edit, delete.
 - Pairing: generate, wrong code counts an attempt, verify returns a
   device token, code is single-use; child places read-only with no
   coordinates returned.
-- Places (address only), test arrival, messages, usage today/week,
-  rules, app order.
+- Places (address only), test arrival, messages, usage today/week
+  (totals are numbers, dates `YYYY-MM-DD`), rules, app order.
 - Backup download (no password hashes, token hashes or coordinates),
   restore rejecting a backup with a forbidden alert field without
   touching existing data, and a real restore bringing back children,
   places, watch words, alerts and acknowledgements, children unpaired.
 - **Immutability, direct in SQL:** UPDATE and DELETE on `alerts` and
-  `arrivals` are refused by the triggers with "records are permanent";
-  the API delete routes return 403; the dashboard has no delete
-  buttons for them.
-- With MySQL not running, the server stops with a plain-English
-  message (what to check: MAMP started, port, password) and no stack
-  trace.
+  `arrivals` are refused by the triggers with "records are
+  permanent", the row is unchanged afterwards, the API delete routes
+  return 403, and the dashboard has no delete buttons for them.
+  Deleting a whole child profile or safe place still works (the
+  removal paths set the restore bypass inside their transaction).
+- Migration: an old-format SQLite database (account, 2 children,
+  rules, places, watch words including Japanese, alerts with the old
+  acknowledged flag, arrival, message, usage, app order) copied into
+  PostgreSQL; the migrated parent signs in with their old password,
+  children arrive unpaired, sessions/pairing/device tokens are not
+  copied, migrated alerts/arrivals are immutable, a second run
+  refuses without `--force`, and a missing file gives a friendly
+  error.
+- With PostgreSQL not running, the server stops with a plain-English
+  message (what to check: DBngin started, port, password), exit
+  code 1 and no stack trace.
 
 Not yet verified: running on Shaun's actual iMac (Node 20.20.2 +
-MAMP on Monterey) — mysql2 is pure JavaScript with no native add-ons
-and supports Node >= 8, and the code uses no Node features newer than
-20, but the first run on the iMac is still the real proof. The
+DBngin's PostgreSQL on Monterey). `pg` is pure JavaScript with no
+native add-ons and supports Node >= 16, the schema uses only
+long-standing PostgreSQL features, and the code uses no Node
+features newer than 20 — but the first run on the iMac is still the
+real proof, and DBngin may ship an older PostgreSQL than 19.0. The
 dashboard was checked as served HTML/JS plus API behaviour, not by
 clicking through it in a browser.
 
@@ -348,14 +331,14 @@ clicking through it in a browser.
 | File | What it is |
 |---|---|
 | `server.js` | Express app — all routes, auth, privacy guard |
-| `db.js` | MySQL connection pool (mysql2, pure JS, Node 20), config from `.env`, schema creation, transactions |
-| `schema.sql` | The full MySQL schema: tables, indexes, permanent-record triggers |
+| `db.js` | PostgreSQL connection pool (pg, pure JS, Node 20), config from `.env`, schema creation, transactions |
+| `schema.sql` | The full PostgreSQL schema: tables, indexes, permanent-record triggers |
 | `seed.js` | Demo family, Mia/Jack, 43 default watch words, demo usage/places/alerts |
 | `auth.js` | scrypt passwords, bearer sessions, child device tokens |
 | `public/index.html` · `public/app.js` · `public/styles.css` | Parent dashboard (no build step) |
-| `.env.example` | Copy to `.env` — MySQL sign-in details (MAMP defaults shown) |
-| `migrate-old-sqlite.js` | One-time: reads the old SQLite file (read-only) and writes a Beso backup JSON to restore in the dashboard (`npm run migrate-old`) |
-| `package.json` | Express + mysql2 (+ sql.js for the one-time migration) — no native add-ons; Node >= 20 |
+| `.env.example` | Copy to `.env` — PostgreSQL sign-in details (DBngin defaults shown) |
+| `migrate-sqlite-to-postgres.js` | One-time: copies the old SQLite database file into PostgreSQL (`node migrate-sqlite-to-postgres.js`) |
+| `package.json` | Express + pg (+ sql.js for the one-time migration) — no native add-ons; Node >= 20 |
 
 ## What this does NOT do yet
 

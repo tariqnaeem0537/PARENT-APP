@@ -1,7 +1,7 @@
-// server.js — Beso local backend (Express + MySQL).
+// server.js — Beso local backend (Express + PostgreSQL).
 //
-// Runs on a Mac with no cloud account; needs a MySQL server on the
-// same computer (MAMP works — see README.md):
+// Runs on a Mac with no cloud account; needs a PostgreSQL server on
+// the same computer (DBngin works — see README.md):
 //   cd server && npm install && npm start   ->  http://localhost:3000/
 //
 // Records are permanent (Shaun, 2026-12-20): alerts and arrivals are
@@ -34,9 +34,9 @@ const {
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '127.0.0.1';
 
-// db.init() connects to MySQL and creates the schema if needed — it
-// must finish before seeding or listening. All database calls are
-// async (mysql2 pool, see db.js).
+// db.init() connects to PostgreSQL and creates the schema if needed
+// — it must finish before seeding or listening. All database calls
+// are async (pg pool, see db.js).
 let seeded = false;
 
 const app = express();
@@ -155,7 +155,7 @@ app.post('/api/auth/signup', async (req, res) => {
   // Seed the 43 default watch words for the new family.
   for (const [word, groupId, tier] of DEFAULT_WATCH_WORDS) {
     await db.run(
-      'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, 1, 0, 1)',
+      'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, TRUE, FALSE, TRUE)',
     [uid(), familyId, word, groupId, tier]);
   }
   const { token, expiresAt } = await createSession(parentId);
@@ -202,7 +202,7 @@ app.patch('/api/families/:id', requireParent, async (req, res) => {
 
 // ---------------------------------------------------------------- backup
 // One-tap backup (Shaun, 2026-12-06): the whole family lives in the
-// MySQL database on the parent's Mac — if that Mac dies, it is all gone.
+// PostgreSQL database on the parent's Mac — if that Mac dies, it is all gone.
 // This downloads it as a JSON file the parent can keep somewhere safe.
 // Parent-only (requireParent); there is no child endpoint for it.
 // Deliberately EXCLUDED, so a backup file never becomes a leak:
@@ -357,10 +357,10 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
   // ONE transaction: if anything fails halfway, nothing changes.
   // Alert/arrival records are permanent (triggers in schema.sql);
   // this restore is the single exception, so it sets
-  // @beso_allow_restore on its own connection for the replace,
-  // then clears it again before the transaction commits.
+  // beso.allow_restore on its own connection for the replace
+  // (SET LOCAL, so it ends with the transaction automatically).
   await db.transaction(async (tx) => {
-    await tx.raw('SET @beso_allow_restore = 1');
+    await tx.raw("SET LOCAL beso.allow_restore = 'on'");
     try {
       const oldChildRows = await tx.all('SELECT id FROM children WHERE family_id = ?', [family.id]);
       for (const { id } of oldChildRows) {
@@ -379,7 +379,7 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
         newChildId.set(c.id, id);
         await tx.run(
           `INSERT INTO children (id, family_id, name, age, device, daily_limit_minutes, internet_on, downtime_start, downtime_end, paired, paired_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, NULL, ?)`,
         [id, family.id, c.name.trim(), c.age, c.device,
           c.dailyLimitMinutes ?? 180, c.internetOn === false ? 0 : 1,
           c.downtimeStart || '21:00', c.downtimeEnd || '07:00',
@@ -421,10 +421,10 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
         await tx.run('INSERT INTO usage_daily (id, child_id, date, app_name, category, minutes_today, limit_minutes) VALUES (?, ?, ?, ?, ?, ?, ?)', [uid(), newChildId.get(u.childId), u.date, u.appName, u.category || '', u.minutesToday ?? 0, u.limitMinutes ?? null]);
       }
       for (const o of b.appOrder) {
-        await tx.run('INSERT INTO app_order (child_id, app_name, sort_order) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE sort_order = VALUES(sort_order)', [newChildId.get(o.childId), o.appName, o.sortOrder]);
+        await tx.run('INSERT INTO app_order (child_id, app_name, sort_order) VALUES (?, ?, ?) ON CONFLICT (child_id, app_name) DO UPDATE SET sort_order = EXCLUDED.sort_order', [newChildId.get(o.childId), o.appName, o.sortOrder]);
       }
     } finally {
-      await tx.raw('SET @beso_allow_restore = 0');
+      await tx.raw("SET LOCAL beso.allow_restore = 'off'");
     }
   });
   res.json({
@@ -476,7 +476,7 @@ app.get('/api/children/:id', requireParent, async (req, res) => {
   // it in at 0 minutes used with the rule's limit. Blocked apps are
   // left out — Remove is meant to take an app off this list.
   const ruleRows = await db.all(
-    'SELECT * FROM rules WHERE child_id = ? AND app_name IS NOT NULL AND blocked = 0',
+    'SELECT * FROM rules WHERE child_id = ? AND app_name IS NOT NULL AND blocked = FALSE',
   [child.id]);
   const seenApps = new Set(usageRows.map((u) => u.app_name));
   for (const r of ruleRows) {
@@ -547,14 +547,22 @@ app.patch('/api/children/:id', requireParent, async (req, res) => {
   if (b.downtimeStart !== undefined) { sets.push('downtime_start = ?'); vals.push(b.downtimeStart); }
   if (b.downtimeEnd !== undefined) { sets.push('downtime_end = ?'); vals.push(b.downtimeEnd); }
   if (!sets.length) return sendErr(res, 400, 'Nothing to update.');
-  await db.run(`UPDATE children SET ${sets.join(', ')} WHERE id = ?`, vals, found.child.id);
+  vals.push(found.child.id);
+  await db.run(`UPDATE children SET ${sets.join(', ')} WHERE id = ?`, vals);
   res.json(rowToChild(await db.get('SELECT * FROM children WHERE id = ?', [found.child.id])));
 });
 
 app.delete('/api/children/:id', requireParent, async (req, res) => {
   const found = await childInFamily(req, req.params.id);
   if (!found) return sendErr(res, 404, 'Child not found.');
-  await db.run('DELETE FROM children WHERE id = ?', [found.child.id]);
+  // Removing a whole child profile removes their history with it.
+  // PostgreSQL cascade fires the permanent-record triggers, so this
+  // sets the same bypass restore uses, inside one transaction.
+  // Individual alert/arrival records still cannot be deleted.
+  await db.transaction(async (tx) => {
+    await tx.raw("SET LOCAL beso.allow_restore = 'on'");
+    await tx.run('DELETE FROM children WHERE id = ?', [found.child.id]);
+  });
   res.json({ ok: true, deleted: found.child.id });
 });
 
@@ -599,8 +607,9 @@ app.patch('/api/rules/:id', requireParent, async (req, res) => {
   if (b.blocked !== undefined) { sets.push('blocked = ?'); vals.push(b.blocked ? 1 : 0); }
   if (b.appName !== undefined) { sets.push('app_name = ?'); vals.push(b.appName); }
   if (!sets.length) return sendErr(res, 400, 'Nothing to update.');
-  sets.push("updated_at = UTC_TIMESTAMP(3)");
-  await db.run(`UPDATE rules SET ${sets.join(', ')} WHERE id = ?`, vals, req.params.id);
+  sets.push("updated_at = now()");
+  vals.push(req.params.id);
+  await db.run(`UPDATE rules SET ${sets.join(', ')} WHERE id = ?`, vals);
   res.json({ ok: true });
 });
 
@@ -671,7 +680,7 @@ app.post('/api/alerts/:id/acknowledge', requireParent, async (req, res) => {
   const row = await db.get('SELECT * FROM alerts WHERE id = ?', [req.params.id]);
   if (!row || !await childInFamily(req, row.child_id)) return sendErr(res, 404, 'Alert not found.');
   await db.run(
-    'INSERT IGNORE INTO alert_acknowledgements (id, alert_id, parent_id) VALUES (?, ?, ?)',
+    'INSERT INTO alert_acknowledgements (id, alert_id, parent_id) VALUES (?, ?, ?) ON CONFLICT (alert_id, parent_id) DO NOTHING',
     [uid(), req.params.id, req.parent.id],
   );
   res.json(rowToAlert({ ...row, acknowledged: 1 }));
@@ -732,7 +741,7 @@ app.get('/api/child/messages', async (req, res) => {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const device = await childFromDeviceToken(token);
   if (!device) return sendErr(res, 401, 'A paired child device token is required.');
-  await db.run("UPDATE messages SET status = 'delivered', delivered_at = COALESCE(delivered_at, UTC_TIMESTAMP(3)) WHERE child_id = ? AND status = 'sent'", [device.child_id]);
+  await db.run("UPDATE messages SET status = 'delivered', delivered_at = COALESCE(delivered_at, now()) WHERE child_id = ? AND status = 'sent'", [device.child_id]);
   const rows = await db.all('SELECT * FROM messages WHERE child_id = ? ORDER BY created_at DESC LIMIT 50', [device.child_id]);
   res.json(rows.map(rowToMessage));
 });
@@ -757,7 +766,7 @@ app.post('/api/children/:id/messages/:mid/read', async (req, res) => {
   }
   const row = await db.get('SELECT * FROM messages WHERE id = ? AND child_id = ?', [req.params.mid, childId]);
   if (!row) return sendErr(res, 404, 'Message not found.');
-  await db.run("UPDATE messages SET status = 'read', delivered_at = COALESCE(delivered_at, UTC_TIMESTAMP(3)), read_at = UTC_TIMESTAMP(3) WHERE id = ?", [req.params.mid]);
+  await db.run("UPDATE messages SET status = 'read', delivered_at = COALESCE(delivered_at, now()), read_at = now() WHERE id = ?", [req.params.mid]);
   res.json(rowToMessage(await db.get('SELECT * FROM messages WHERE id = ?', [req.params.mid])));
 });
 
@@ -793,7 +802,7 @@ app.post('/api/watch-words', requireParent, async (req, res) => {
   if (dup) return sendErr(res, 409, 'That word is already in the library.');
   const id = uid();
   await db.run(
-    'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, 0, 1, 1)',
+    'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, FALSE, TRUE, TRUE)',
   [id, family.id, word.trim(), groupId, tier]);
   res.status(201).json(rowToWatchWord(await db.get('SELECT * FROM watch_words WHERE id = ?', [id])));
 });
@@ -819,7 +828,8 @@ app.patch('/api/watch-words/:id', requireParent, async (req, res) => {
   }
   if (b.enabled !== undefined) { sets.push('enabled = ?'); vals.push(b.enabled ? 1 : 0); }
   if (!sets.length) return sendErr(res, 400, 'Nothing to update.');
-  await db.run(`UPDATE watch_words SET ${sets.join(', ')} WHERE id = ?`, vals, req.params.id);
+  vals.push(req.params.id);
+  await db.run(`UPDATE watch_words SET ${sets.join(', ')} WHERE id = ?`, vals);
   res.json(rowToWatchWord(await db.get('SELECT * FROM watch_words WHERE id = ?', [req.params.id])));
 });
 
@@ -844,7 +854,7 @@ app.post('/api/watch-words/restore-defaults', requireParent, async (req, res) =>
     [family.id, word]);
     if (!exists) {
       await db.run(
-        'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, 1, 0, 1)',
+        'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, TRUE, FALSE, TRUE)',
       [uid(), family.id, word, g, tier]);
       restored += 1;
     }
@@ -908,7 +918,8 @@ app.patch('/api/places/:id', requireParent, async (req, res) => {
     sets.push('radius_metres = ?'); vals.push(b.radiusMetres);
   }
   if (!sets.length) return sendErr(res, 400, 'Nothing to update.');
-  await db.run(`UPDATE places SET ${sets.join(', ')} WHERE id = ?`, vals, req.params.id);
+  vals.push(req.params.id);
+  await db.run(`UPDATE places SET ${sets.join(', ')} WHERE id = ?`, vals);
   // If the address changed, look its coordinates up again in the
   // background so arrival alerts keep working. Never shown anywhere.
   if (b.address !== undefined) {
@@ -928,7 +939,13 @@ app.patch('/api/places/:id', requireParent, async (req, res) => {
 app.delete('/api/places/:id', requireParent, async (req, res) => {
   const row = await db.get('SELECT * FROM places WHERE id = ?', [req.params.id]);
   if (!row || !await childInFamily(req, row.child_id)) return sendErr(res, 404, 'Place not found.');
-  await db.run('DELETE FROM places WHERE id = ?', [req.params.id]);
+  // Removing a safe place removes its arrival history with it;
+  // PostgreSQL cascade fires the permanent-record triggers, so set
+  // the restore bypass inside one transaction (see delete child).
+  await db.transaction(async (tx) => {
+    await tx.raw("SET LOCAL beso.allow_restore = 'on'");
+    await tx.run('DELETE FROM places WHERE id = ?', [req.params.id]);
+  });
   res.json({ ok: true });
 });
 
@@ -997,7 +1014,7 @@ async function checkArrival(childId, latitude, longitude) {
   for (const p of places) {
     if (distanceMetres(latitude, longitude, p.latitude, p.longitude) > (p.radius_metres || 100)) continue;
     const recent = await db.get(
-      "SELECT id FROM arrivals WHERE child_id = ? AND place_id = ? AND arrived_at >= UTC_TIMESTAMP(3) - INTERVAL 1 HOUR",
+      "SELECT id FROM arrivals WHERE child_id = ? AND place_id = ? AND arrived_at >= now() - interval '1 hour'",
     [childId, p.id]);
     if (recent) return null; // Already recorded here in the last hour — no spam.
     const id = uid();
@@ -1119,8 +1136,8 @@ app.get('/api/children/:id/usage/week', requireParent, async (req, res) => {
   const found = await childInFamily(req, req.params.id);
   if (!found) return sendErr(res, 404, 'Child not found.');
   const rows = await db.all(
-    `SELECT date, CAST(SUM(minutes_today) AS UNSIGNED) AS total FROM usage_daily
-     WHERE child_id = ? AND date >= UTC_DATE() - INTERVAL 6 DAY
+    `SELECT date, SUM(minutes_today) AS total FROM usage_daily
+     WHERE child_id = ? AND date >= (now() AT TIME ZONE 'utc')::date - 6
      GROUP BY date ORDER BY date`,
   [found.child.id]);
   res.json(rows.map((r) => ({ date: r.date, totalMinutes: r.total })));
@@ -1145,11 +1162,11 @@ app.post('/api/children/:id/usage', async (req, res) => {
   await db.run(
     `INSERT INTO usage_daily (id, child_id, date, app_name, category, minutes_today, limit_minutes, last_used)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       minutes_today = VALUES(minutes_today),
-       category = VALUES(category),
-       limit_minutes = VALUES(limit_minutes),
-       last_used = VALUES(last_used)`,
+     ON CONFLICT (child_id, date, app_name) DO UPDATE SET
+       minutes_today = EXCLUDED.minutes_today,
+       category = EXCLUDED.category,
+       limit_minutes = EXCLUDED.limit_minutes,
+       last_used = EXCLUDED.last_used`,
   [uid(), req.params.id, day, appName, category || '', minutesToday, limitMinutes ?? null, nowIso()]);
   res.status(201).json({ ok: true, childId: req.params.id, date: day, appName, minutesToday });
 });
@@ -1186,10 +1203,10 @@ app.post('/api/children/:id/usage/limit', requireParent, async (req, res) => {
   await db.run('UPDATE usage_daily SET limit_minutes = ? WHERE child_id = ? AND date = ? AND app_name = ?', [limitMinutes, found.child.id, todayStr(), appName]);
   const existing = await db.get('SELECT * FROM rules WHERE child_id = ? AND app_name = ?', [found.child.id, appName]);
   if (existing) {
-    await db.run("UPDATE rules SET limit_minutes = ?, updated_at = UTC_TIMESTAMP(3) WHERE id = ?", [limitMinutes, existing.id]);
+    await db.run("UPDATE rules SET limit_minutes = ?, updated_at = now() WHERE id = ?", [limitMinutes, existing.id]);
   } else {
     await db.run(
-      'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, NULL, NULL, ?, ?, 0)',
+      'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, NULL, NULL, ?, ?, FALSE)',
     [uid(), found.child.id, appName, limitMinutes]);
   }
   res.json({ ok: true, childId: found.child.id, appName, limitMinutes });
@@ -1205,7 +1222,7 @@ app.post('/api/children/:id/usage/reset-limits', requireParent, async (req, res)
   const childId = found.child.id;
   await db.run('UPDATE children SET daily_limit_minutes = 180 WHERE id = ?', [childId]);
   await db.run("UPDATE usage_daily SET limit_minutes = CASE WHEN app_name = 'YouTube' THEN 60 ELSE NULL END WHERE child_id = ? AND date = ?", [childId, todayStr()]);
-  await db.run("UPDATE rules SET limit_minutes = CASE WHEN app_name = 'YouTube' THEN 60 ELSE NULL END, blocked = 0 WHERE child_id = ?", [childId]);
+  await db.run("UPDATE rules SET limit_minutes = CASE WHEN app_name = 'YouTube' THEN 60 ELSE NULL END, blocked = FALSE WHERE child_id = ?", [childId]);
   res.json({ ok: true, childId, dailyLimitMinutes: 180, youTubeLimitMinutes: 60 });
 });
 
@@ -1281,7 +1298,7 @@ app.post('/api/pairing/verify', async (req, res) => {
   }
   await db.run("UPDATE pairing_codes SET status = 'accepted' WHERE id = ?", [row.id]);
   await db.run("UPDATE pairing_codes SET status = 'used' WHERE id = ?", [row.id]);
-  await db.run("UPDATE children SET paired = 1, paired_at = ? WHERE id = ?", [nowIso(), childId]);
+  await db.run("UPDATE children SET paired = TRUE, paired_at = ? WHERE id = ?", [nowIso(), childId]);
   const deviceToken = await createDeviceToken(childId, row.family_id);
   res.json({
     ok: true, childId, familyId: row.family_id, deviceToken,

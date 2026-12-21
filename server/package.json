@@ -1,10 +1,10 @@
 {
   "dependencies": {
     "express": "^4.21.2",
-    "mysql2": "^3.27.0",
+    "pg": "^8.23.1",
     "sql.js": "1.13.0"
   },
-  "description": "Local backend for Beso \u2014 Express + MySQL (open source). Alert/arrival records are permanent (append-only). Runs on a Mac with no cloud account. Production path is Supabase (Sydney region); see ../src/backend/README.md.",
+  "description": "Local backend for Beso — Express + PostgreSQL (open source). Alert/arrival records are permanent (append-only). Runs on a Mac with no cloud account. Production path is Supabase (Sydney region); see ../src/backend/README.md.",
   "engines": {
     "node": ">=20"
   },
@@ -14,8 +14,7 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "migrate": "node migrate-sqlite-to-mysql.js",
-    "migrate-old": "node migrate-old-sqlite.js"
+    "migrate": "node migrate-sqlite-to-postgres.js"
   },
   "version": "0.1.0"
 }

@@ -1,5 +1,5 @@
 // seed.js — demo data, created once on first run (only if the DB is empty).
-// Async (MySQL via mysql2 — see db.js); seeding runs in one transaction.
+// Async (PostgreSQL via pg — see db.js); seeding runs in one transaction.
 // One demo family with Mia and Jack, matching the tap-through prototype:
 // same children, same places, same style of usage and alerts, and the
 // 43 default watch words from src/watchwords/defaults.ts.
@@ -95,7 +95,7 @@ async function seedIfEmpty() {
 
     for (const [word, groupId, tier] of DEFAULT_WATCH_WORDS) {
       await tx.run(
-        'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, 1, 0, 1)',
+        'INSERT INTO watch_words (id, family_id, word, group_id, tier, is_default, is_custom, enabled) VALUES (?, ?, ?, ?, ?, TRUE, FALSE, TRUE)',
         [uid(), familyId, word, groupId, tier],
       );
     }
