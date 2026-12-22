@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Beso — Parent Dashboard</title>
+<title>Beso — Family screen time, with love</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -23,8 +23,21 @@
 <main>
   <p id="error" class="error" role="alert" hidden></p>
 
+  <!-- First screen: who is this phone for? (Shaun, 2026-12-22)
+       The same Beso for everyone; the role is chosen once here and
+       remembered on this device. Parents sign in; children pair with
+       the 6-digit code from the parent's Pair tab. -->
+  <section id="roleCard" class="card auth-card role-card">
+    <p class="role-heart" aria-hidden="true">💛</p>
+    <h2>Who is this phone for?</h2>
+    <p class="lede">Beso helps families agree on screen time — with love, not spying. Tell us who will use this phone.</p>
+    <button type="button" id="roleParentBtn" class="btn btn-primary btn-block role-btn">I'm a parent</button>
+    <button type="button" id="roleChildBtn" class="btn btn-coral btn-block role-btn">I'm a child</button>
+    <p class="hint">Parents sign in to see how everyone is doing. Children type in the 6-number code from their parent's phone — no account, no password.</p>
+  </section>
+
   <!-- Login / signup -->
-  <section id="authCard" class="card auth-card">
+  <section id="authCard" class="card auth-card" hidden>
     <h2>Welcome back</h2>
     <p class="lede">Sign in to see how everyone is doing today. New here? Sign up below — we'll set up your family and the 43 default watch words for you.</p>
     <form id="authForm">
@@ -41,9 +54,83 @@
       <button type="button" id="toggleAuth" class="btn btn-secondary btn-block">New parent? Sign up instead</button>
       <button type="button" id="demoBtn" class="btn btn-quiet btn-block">Try the demo account</button>
     </form>
-    <p class="hint">Setting up a child's phone? Sign in, open the Pair tab for a code, then tap “I'm a child” in the Beso app on their phone and enter it.</p>
+    <p class="hint">Setting up a child's phone? Sign in, open the Pair tab for a code, then on their phone choose “I'm a child” and enter it.</p>
     <p class="hint">Demo login: <code>demo@connectednotconsumed.app</code> / <code>demo1234</code> — demo only, delete it before any real use.</p>
+    <button type="button" id="authSwitchRole" class="btn btn-quiet btn-block">Not you? Switch</button>
   </section>
+
+  <!-- Child side: pair with the parent's code, then a friendly home.
+       No watch words anywhere here — they are confidential. Safe
+       places are street addresses only. -->
+  <div id="childApp" hidden>
+    <section id="childJoin" class="card auth-card">
+      <p class="role-heart" aria-hidden="true">💛</p>
+      <h2>I'm a child</h2>
+      <p class="lede">Ask your parent for the 6-number code on their phone, and type it here. This links your phone to your family — it doesn't let anyone read your messages.</p>
+      <div class="digit-boxes" role="group" aria-label="6-number code from your parent">
+        <input class="digit-box" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Number 1 of 6">
+        <input class="digit-box" inputmode="numeric" maxlength="1" aria-label="Number 2 of 6">
+        <input class="digit-box" inputmode="numeric" maxlength="1" aria-label="Number 3 of 6">
+        <input class="digit-box" inputmode="numeric" maxlength="1" aria-label="Number 4 of 6">
+        <input class="digit-box" inputmode="numeric" maxlength="1" aria-label="Number 5 of 6">
+        <input class="digit-box" inputmode="numeric" maxlength="1" aria-label="Number 6 of 6">
+      </div>
+      <p id="childJoinError" class="join-error" role="alert" hidden></p>
+      <button type="button" id="childJoinBtn" class="btn btn-primary btn-block role-btn" disabled>Join my family</button>
+      <p class="hint">Next, your parent will sit with you and turn on the permissions this app needs on your phone.</p>
+      <button type="button" id="childJoinSwitch" class="btn btn-quiet btn-block">Not you? Switch</button>
+    </section>
+
+    <section id="childHome" hidden>
+      <h2 class="page-title" id="childGreeting">Hi! 👋</h2>
+      <p class="lede">This is your Beso home. Messages from your parent and your safe places live here.</p>
+      <div id="childMessages"></div>
+      <div class="card">
+        <h3>📍 My safe places</h3>
+        <div id="childPlaces"></div>
+        <p class="hint">Only your parent can add or change these.</p>
+      </div>
+      <button type="button" id="childSeeBtn" class="btn btn-secondary btn-block role-btn">What my parent can see</button>
+      <button type="button" id="childHelpBtn" class="btn btn-coral btn-block role-btn">I need help</button>
+      <button type="button" id="childRefreshBtn" class="btn btn-quiet btn-block">Check for new messages</button>
+      <button type="button" id="childHomeSwitch" class="btn btn-quiet btn-block">Not you? Switch</button>
+      <button type="button" id="childUnpairBtn" class="btn btn-quiet btn-block">Unpair this browser</button>
+    </section>
+
+    <section id="childSee" hidden>
+      <h2 class="page-title">What my parent can see</h2>
+      <p class="lede">Beso helps your parent look after you. It is not for spying. Here is exactly what it shares — and what it never shares.</p>
+      <h3 class="section-title">Your parent can see</h3>
+      <div class="card"><h3>⏰ How much time you spend</h3>
+        <p>Your parent can see how long you used your phone today, and which apps. They set the time limits with you.</p></div>
+      <div class="card"><h3>📍 When you arrive somewhere safe</h3>
+        <p>When you get to a safe place like home or school, your parent gets a note saying you arrived. Beso does not show them a map of everywhere you go.</p></div>
+      <div class="card"><h3>🔔 If a worrying word pops up</h3>
+        <p>Your parent picked some words to watch for — words that might mean someone is being unkind, or something is wrong. If one is used, your parent is told the word and the time. Just the word. Not your message, and not who you were talking to. It is a prompt for them to check in with you, like a tap on the shoulder.</p></div>
+      <h3 class="section-title">Your parent cannot see</h3>
+      <div class="card"><h3>💬 Your messages</h3>
+        <p>Your parent cannot read your messages. Beso never shows them what you wrote or what anyone sent you.</p></div>
+      <div class="card"><h3>👥 Who you talk to</h3>
+        <p>Beso does not tell your parent who you are chatting with.</p></div>
+      <div class="card"><h3>📸 Your photos</h3>
+        <p>Your photos and videos stay yours. Beso never looks at them.</p></div>
+      <div class="card promise-card"><h3>🤝 Our promise</h3>
+        <p>If something ever worries you — online or anywhere — you can tap “I need help” in Beso, or talk to a grown-up you trust. You will not be in trouble for asking for help.</p></div>
+      <button type="button" id="childSeeBack" class="btn btn-secondary btn-block role-btn">Back</button>
+    </section>
+
+    <section id="childHelp" hidden>
+      <h2 class="page-title">I need help</h2>
+      <p class="lede">If something feels wrong, scary or unkind — online or anywhere — asking for help is always okay. You will not be in trouble.</p>
+      <div id="childHelpBody"></div>
+      <div class="card">
+        <h3>📞 Kids Helpline — 1800 55 1800</h3>
+        <p>Free, any time, day or night. You can talk to a kind person about anything. You do not have to say your name.</p>
+        <a class="btn btn-secondary btn-block" href="tel:1800551800">Call Kids Helpline</a>
+      </div>
+      <button type="button" id="childHelpBack" class="btn btn-quiet btn-block">Back</button>
+    </section>
+  </div>
 
   <!-- Dashboard -->
   <div id="app" hidden>
@@ -73,6 +160,9 @@
     <section id="tab-alerts" class="tab" aria-label="Alerts" hidden>
       <h2 class="page-title">Alerts</h2>
       <p class="lede">You'll see which word was used and which child — plus the time and broad place. You never read the message itself. The alert is your cue to talk with your child.</p>
+      <h3 class="section-title">Help requests</h3>
+      <p class="hint">When a child taps “I need help”, it appears here straight away — just who and when, nothing else. Help records are permanent, like alerts and arrivals.</p>
+      <div id="helpRequestsList"></div>
       <h3 class="section-title">Arrivals at safe places</h3>
       <p class="hint">When a child arrives at a safe place, you'll see it here. Arrival and alert records are permanent — once written they cannot be changed or deleted, so the history is always there to come back to.</p>
       <div id="arrivalsList"></div>
@@ -114,7 +204,7 @@
 
     <section id="tab-pairing" class="tab" aria-label="Pair a phone" hidden>
       <h2 class="page-title">Pair a child's phone</h2>
-      <p class="lede">Pick a child and show them the 6-digit code. They open Beso on their phone, tap “I'm a child”, and type the code in. It lasts 10 minutes, allows 3 tries, and works only once.</p>
+      <p class="lede">Pick a child and show them the 6-digit code. On their phone they open Beso, choose “I'm a child” on the first screen, and type the code in — just the code, nothing else. It lasts 10 minutes and works only once.</p>
       <div id="pairingBox"></div>
       <p class="hint">After pairing, turn on permissions on the child's phone with you there — iPhone/iPad: Screen Time via Apple Family Sharing; Android: Usage Access, Accessibility and location. Permissions can't be turned on remotely, and that's deliberate.</p>
     </section>
@@ -155,7 +245,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <footer>
-  <p>Beso — parent dashboard. Parent can block browsing and set downtime remotely; your child's phone enforces the rule on itself.</p>
+  <p>Beso — family screen time, with love. Parent can block browsing and set downtime remotely; your child's phone enforces the rule on itself.</p>
 </footer>
 <script src="app.js"></script>
 </body>

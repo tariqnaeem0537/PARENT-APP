@@ -1,12 +1,24 @@
-// app.js — parent dashboard. Talks to the real local API only; no fake data.
-// Token is kept in localStorage (local demo dashboard). The mobile app
+// app.js — Beso web: role picker first screen, parent dashboard and
+// child home. Talks to the real local API only; no fake data.
+// Tokens are kept in localStorage (local dashboard). The mobile app
 // uses SecureStore instead — see src/backend/client.ts.
+//
+// First screen (Shaun, 2026-12-22): "Who is this phone for?" —
+// "I'm a parent" goes to sign-in, "I'm a child" goes to the pairing
+// code. The choice is remembered on this device; a stored parent
+// token goes straight to the dashboard and a stored child device
+// token straight to the child home. "Not you? Switch" on both sides
+// returns to the picker without signing anyone out.
 const API = '';
 let token = localStorage.getItem('cnc_token') || '';
+let childToken = localStorage.getItem('beso_child_token') || '';
+let childId = localStorage.getItem('beso_child_id') || '';
+let childNameStored = localStorage.getItem('beso_child_name') || '';
 let family = null;
 let children = [];
 let alerts = [];
 let arrivals = [];
+let helpRequests = [];
 let words = [];
 let signupMode = false;
 let selectedChildId = null;
@@ -47,10 +59,25 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// One top-level screen at a time: role picker, parent sign-in,
+// parent dashboard, or the child side. Log out belongs to the
+// dashboard only.
+function showScreen(name) {
+  $('roleCard').hidden = name !== 'role';
+  $('authCard').hidden = name !== 'auth';
+  $('app').hidden = name !== 'app';
+  $('childApp').hidden = name !== 'child';
+  $('logoutBtn').hidden = name !== 'app';
+  showError('');
+  window.scrollTo(0, 0);
+}
+function rememberRole(role) {
+  try { localStorage.setItem('beso_role', role); } catch { /* private mode */ }
+}
 function setLoggedIn(on) {
-  $('authCard').hidden = on;
-  $('app').hidden = !on;
-  $('logoutBtn').hidden = !on;
+  // Signed in: the dashboard. Signed out (or a stale token): back to
+  // parent sign-in, since this device chose the parent role.
+  showScreen(on ? 'app' : 'auth');
 }
 
 // --- auth ---
@@ -74,6 +101,7 @@ $('authForm').onsubmit = async (e) => {
     const data = await api(signupMode ? '/api/auth/signup' : '/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
     token = data.token;
     localStorage.setItem('cnc_token', token);
+    rememberRole('parent');
     family = data.family;
     setLoggedIn(true);
     await refreshAll();
@@ -183,8 +211,17 @@ function unseenArrivals() {
     return !Number.isFinite(t) || t > seen;
   }).length;
 }
+// Help requests count the same way as arrivals: unseen until the
+// Alerts tab is opened. A child asking for help must light the badge.
+function unseenHelpRequests() {
+  const seen = alertsSeenAt();
+  return helpRequests.filter((h) => {
+    const t = new Date(h.createdAt).getTime();
+    return !Number.isFinite(t) || t > seen;
+  }).length;
+}
 function updateAlertBadge() {
-  const n = alerts.filter((a) => !a.acknowledged).length + unseenArrivals();
+  const n = alerts.filter((a) => !a.acknowledged).length + unseenArrivals() + unseenHelpRequests();
   $('alertCount').hidden = n === 0;
   $('alertCount').textContent = n;
 }
@@ -212,9 +249,11 @@ async function refreshAll() {
     }));
     alerts = await api('/api/alerts');
     arrivals = await api('/api/arrivals');
+    helpRequests = await api('/api/help-requests');
     words = await api('/api/watch-words');
     renderHomeSummary();
     renderChildren();
+    renderHelpRequests();
     renderAlerts();
     renderArrivals();
     renderWords();
@@ -237,8 +276,10 @@ function renderHomeSummary() {
   const el = $('homeSummary');
   if (!el) return;
   const needAttention = alerts.filter((a) => !a.acknowledged).length;
-  el.classList.toggle('attention', needAttention > 0);
+  const helpWaiting = unseenHelpRequests();
+  el.classList.toggle('attention', needAttention > 0 || helpWaiting > 0);
   if (!children.length) el.textContent = 'Add your first child below to get started.';
+  else if (helpWaiting) el.textContent = `🆘 ${helpWaiting} help request${helpWaiting === 1 ? '' : 's'} — a child asked for help. Tap Alerts below.`;
   else if (needAttention) el.textContent = `${needAttention} alert${needAttention === 1 ? '' : 's'} need${needAttention === 1 ? 's' : ''} your attention — tap Alerts below.`;
   else el.textContent = 'All quiet — no alerts need your attention. 💛';
 }
@@ -653,6 +694,25 @@ $('addChildForm').onsubmit = async (e) => {
   } catch (err) { showError(err.message); }
 };
 
+// --- help requests ---
+// A child tapped "I need help" (Shaun, 2026-12-22). Shown first on
+// the Alerts tab, in coral, with just who and when — the record
+// stores nothing else, and it is permanent like alerts/arrivals.
+function renderHelpRequests() {
+  const list = $('helpRequestsList');
+  if (!list) return;
+  if (!helpRequests.length) {
+    list.innerHTML = '<div class="empty-state"><span class="empty-icon" aria-hidden="true">💛</span><p><strong>No help requests.</strong></p><p class="muted">If a child taps “I need help”, you will see it here straight away.</p></div>';
+    return;
+  }
+  list.innerHTML = helpRequests.map((h) => `
+    <div class="card help-card">
+      <h3>🆘 ${esc(h.childName || childName(h.childId))} asked for help</h3>
+      <p class="muted">${new Date(h.createdAt).toLocaleString()}</p>
+      <p>Check in with ${esc(h.childName || childName(h.childId))} as soon as you can. If a child may be in immediate danger, call 000. Kids Helpline 1800 55 1800.</p>
+    </div>`).join('');
+}
+
 // --- arrivals ---
 // Arrival records are permanent (Shaun, 2026-12-20): once written
 // they cannot be edited or deleted — there is no delete button, and
@@ -787,13 +847,251 @@ function renderPairing() {
       const data = await api('/api/children/' + b.dataset.pair + '/pairing/generate', { method: 'POST', body: JSON.stringify({}) });
       $('code-' + b.dataset.pair).innerHTML = `
         <p class="big-code">${esc(data.formattedCode)}</p>
-        <p class="muted">Expires ${new Date(data.expiresAt).toLocaleTimeString()} · 3 tries · single-use</p>`;
+        <p class="muted">Expires ${new Date(data.expiresAt).toLocaleTimeString()} · single-use · on their phone: “I'm a child”, then type this code</p>`;
     };
   });
 }
 
-// Auto-login if a token is stored.
-if (token) {
-  setLoggedIn(true);
-  refreshAll().catch(() => { token = ''; localStorage.removeItem('cnc_token'); setLoggedIn(false); });
+// --- role picker + child side (Shaun, 2026-12-22) ---
+// The child side talks to the API with the child device token only —
+// never the parent token — and only to child endpoints: my messages,
+// my safe places, mark read ("Got it"), and help. There is no child
+// endpoint for watch words; they stay confidential.
+async function childApi(path, opts = {}) {
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(childToken ? { Authorization: 'Bearer ' + childToken } : {}), ...(opts.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 }
+
+function showChildView(name) {
+  $('childJoin').hidden = name !== 'join';
+  $('childHome').hidden = name !== 'home';
+  $('childSee').hidden = name !== 'see';
+  $('childHelp').hidden = name !== 'help';
+  window.scrollTo(0, 0);
+}
+
+function clearChildPairing() {
+  childToken = ''; childId = ''; childNameStored = '';
+  localStorage.removeItem('beso_child_token');
+  localStorage.removeItem('beso_child_id');
+  localStorage.removeItem('beso_child_name');
+}
+
+async function loadChildHome() {
+  showScreen('child');
+  showChildView('home');
+  $('childGreeting').textContent = childNameStored ? `Hi, ${childNameStored}! 👋` : 'Hi! 👋';
+  try {
+    // Fetching messages marks them delivered on the server.
+    const messages = await childApi('/api/child/messages');
+    const places = await childApi('/api/child/places');
+    renderChildMessages(messages);
+    renderChildPlaces(places);
+  } catch (err) {
+    if (err.status === 401) {
+      // Token no longer valid (e.g. family restored): pair again.
+      clearChildPairing();
+      showChildView('join');
+      showJoinError('This phone is not linked any more — ask your parent for a new code.');
+    } else {
+      showError('Could not reach Beso just now. Check the Wi-Fi and tap “Check for new messages”.');
+    }
+  }
+}
+
+function renderChildMessages(messages) {
+  const box = $('childMessages');
+  if (!messages.length) {
+    box.innerHTML = '<div class="empty-state"><span class="empty-icon" aria-hidden="true">💛</span><p><strong>No messages yet.</strong></p><p class="muted">When your parent sends you a message, it will appear here.</p></div>';
+    return;
+  }
+  box.innerHTML = messages.map((m) => `
+    <div class="card child-message">
+      <p class="hint" style="margin:0">Message from your parent · ${new Date(m.createdAt).toLocaleString()}</p>
+      <p class="message-text">“${esc(m.text)}”</p>
+      ${m.status === 'read'
+        ? '<span class="pill green">Got it ✓</span>'
+        : `<button type="button" class="btn btn-primary role-btn" data-child-got-it="${m.id}">Got it</button>`}
+    </div>`).join('');
+  box.querySelectorAll('[data-child-got-it]').forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await childApi(`/api/children/${childId}/messages/${b.dataset.childGotIt}/read`, { method: 'POST', body: JSON.stringify({}) });
+        showToast('Thanks — your parent knows you got it. 💛');
+        await loadChildHome();
+      } catch (err) {
+        b.disabled = false;
+        showError(err.message);
+      }
+    };
+  });
+}
+
+function renderChildPlaces(places) {
+  const box = $('childPlaces');
+  if (!places.length) {
+    box.innerHTML = '<p class="muted">No safe places yet. Your parent can add them, like home or school.</p>';
+    return;
+  }
+  box.innerHTML = places.map((p) => `
+    <div class="row"><span><strong>${esc(p.name)}</strong><br><span class="muted">${esc(p.address || '')}</span></span></div>`).join('');
+}
+
+// Help: confirm first, then an honest sent state only if the server
+// accepted it. Kids Helpline is always on the help screen (index.html).
+function renderChildHelp(state) {
+  const body = $('childHelpBody');
+  if (state === 'sent') {
+    body.innerHTML = `<div class="card promise-card">
+      <h3>✓ Your parent has been told</h3>
+      <p>They know you need help and will check in with you. Stay somewhere you feel safe.</p></div>`;
+    return;
+  }
+  if (state === 'confirm' || state === 'sending') {
+    body.innerHTML = `<div class="card">
+      <h3>Tell your parent you need help?</h3>
+      <p>Your parent will get a message straight away saying you need help.</p>
+      <button type="button" id="childHelpSend" class="btn btn-coral btn-block role-btn" ${state === 'sending' ? 'disabled' : ''}>${state === 'sending' ? 'Sending…' : 'Yes, tell my parent'}</button>
+      <button type="button" id="childHelpCancel" class="btn btn-quiet btn-block" ${state === 'sending' ? 'disabled' : ''}>Not now</button>
+    </div>`;
+    $('childHelpSend').onclick = async () => {
+      renderChildHelp('sending');
+      try {
+        await childApi('/api/child/help', { method: 'POST', body: JSON.stringify({}) });
+        renderChildHelp('sent');
+      } catch {
+        renderChildHelp('failed');
+      }
+    };
+    $('childHelpCancel').onclick = () => renderChildHelp('idle');
+    return;
+  }
+  body.innerHTML = `
+    <button type="button" id="childHelpStart" class="btn btn-coral btn-block role-btn">Tell my parent I need help</button>
+    ${state === 'failed' ? '<p class="join-error">Sorry — that did not send. Please tell a grown-up you trust, or call Kids Helpline below. You can also try again.</p>' : ''}`;
+  $('childHelpStart').onclick = () => renderChildHelp('confirm');
+}
+
+// Six big digit boxes: type, auto-advance, backspace goes back,
+// paste fills them all. Join lights up only with all 6 numbers.
+const digitBoxes = [...document.querySelectorAll('.digit-box')];
+function joinCode() { return digitBoxes.map((b) => b.value).join(''); }
+function showJoinError(msg) {
+  const el = $('childJoinError');
+  el.hidden = !msg;
+  el.textContent = msg || '';
+}
+function syncJoinButton() {
+  $('childJoinBtn').disabled = joinCode().length !== 6;
+}
+digitBoxes.forEach((box, i) => {
+  box.addEventListener('input', () => {
+    box.value = box.value.replace(/\D/g, '').slice(-1);
+    showJoinError('');
+    if (box.value && i < digitBoxes.length - 1) digitBoxes[i + 1].focus();
+    syncJoinButton();
+  });
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Backspace' && !box.value && i > 0) digitBoxes[i - 1].focus();
+    if (e.key === 'Enter' && joinCode().length === 6) $('childJoinBtn').click();
+  });
+  box.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const digits = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+    digitBoxes.forEach((b, j) => { b.value = digits[j] || ''; });
+    showJoinError('');
+    syncJoinButton();
+    if (digits.length === 6) $('childJoinBtn').focus();
+  });
+});
+$('childJoinBtn').onclick = async () => {
+  const code = joinCode();
+  if (code.length !== 6) { showJoinError('The code is 6 numbers — ask your parent to read it out again.'); return; }
+  $('childJoinBtn').disabled = true;
+  showJoinError('');
+  try {
+    // Code only: a child does not know their childId.
+    const res = await fetch(API + '/api/pairing/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'That code did not work. Try again.');
+    childToken = data.deviceToken;
+    childId = data.childId;
+    childNameStored = data.childName || '';
+    localStorage.setItem('beso_child_token', childToken);
+    localStorage.setItem('beso_child_id', childId);
+    localStorage.setItem('beso_child_name', childNameStored);
+    rememberRole('child');
+    digitBoxes.forEach((b) => { b.value = ''; });
+    syncJoinButton();
+    showToast(childNameStored ? `Welcome, ${childNameStored}! 💛` : 'Welcome! 💛');
+    await loadChildHome();
+  } catch (err) {
+    // Gentle, plain words; the server's message is already plain.
+    showJoinError(err.message);
+    syncJoinButton();
+  }
+};
+
+// Role picker + switch buttons. Switching never signs anyone out or
+// unpairs anything — it only returns to "Who is this phone for?".
+$('roleParentBtn').onclick = () => {
+  rememberRole('parent');
+  if (token) { setLoggedIn(true); refreshAll(); } else showScreen('auth');
+};
+$('roleChildBtn').onclick = () => {
+  rememberRole('child');
+  if (childToken) loadChildHome();
+  else { showScreen('child'); showChildView('join'); digitBoxes[0].focus(); }
+};
+$('authSwitchRole').onclick = () => showScreen('role');
+$('childJoinSwitch').onclick = () => showScreen('role');
+$('childHomeSwitch').onclick = () => showScreen('role');
+$('childSeeBtn').onclick = () => showChildView('see');
+$('childSeeBack').onclick = () => showChildView('home');
+$('childHelpBtn').onclick = () => { renderChildHelp('idle'); showChildView('help'); };
+$('childHelpBack').onclick = () => showChildView('home');
+$('childRefreshBtn').onclick = () => loadChildHome();
+$('childUnpairBtn').onclick = () => {
+  if (!confirm('Unpair this browser? You will need a new code from your parent to join again.')) return;
+  clearChildPairing();
+  showChildView('join');
+  showJoinError('');
+  showToast('Unpaired. Ask your parent for a new code any time.');
+};
+
+// Boot: a stored token goes straight to its home (the remembered
+// role wins if both exist — e.g. Shaun testing both sides in one
+// browser); otherwise the remembered role's first screen; otherwise
+// the role picker.
+(function boot() {
+  const role = localStorage.getItem('beso_role') || '';
+  if (role === 'child' && childToken) { loadChildHome(); return; }
+  if (role === 'parent' && token) {
+    setLoggedIn(true);
+    refreshAll().catch(() => { token = ''; localStorage.removeItem('cnc_token'); setLoggedIn(false); });
+    return;
+  }
+  if (childToken) { loadChildHome(); return; }
+  if (token) {
+    setLoggedIn(true);
+    refreshAll().catch(() => { token = ''; localStorage.removeItem('cnc_token'); setLoggedIn(false); });
+    return;
+  }
+  if (role === 'parent') { showScreen('auth'); return; }
+  if (role === 'child') { showScreen('child'); showChildView('join'); return; }
+  showScreen('role');
+})();

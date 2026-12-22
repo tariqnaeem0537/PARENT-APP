@@ -263,6 +263,45 @@ code { background: #eef2f1; padding: .1rem .4rem; border-radius: 6px; overflow-w
   max-width: calc(100vw - 2rem); text-align: center;
 }
 
+/* Role picker + child side (Shaun, 2026-12-22): same tokens, bigger
+   everything — the first screen a family ever sees, and the child's
+   home, should be readable at a glance on a phone. */
+.role-card { text-align: center; }
+.role-card .lede { text-align: left; }
+.role-heart { font-size: 2.75rem; margin: 0; }
+.role-btn { min-height: 64px; font-size: 1.25rem; margin-top: .8rem; }
+.digit-boxes {
+  display: flex; gap: .5rem; justify-content: space-between;
+  margin: 1.25rem 0;
+}
+.digit-box {
+  flex: 1 1 0; min-width: 0; height: 72px;
+  font-size: 2rem; font-weight: 800; text-align: center;
+  color: var(--beso-ink); background: #fff;
+  border: 2px solid var(--beso-line); border-radius: var(--beso-radius);
+  padding: 0;
+}
+.digit-box:focus {
+  border-color: var(--beso-teal); outline: none;
+  box-shadow: 0 0 0 3px var(--beso-teal-soft);
+  background: var(--beso-teal-soft);
+}
+.join-error {
+  background: var(--beso-amber-soft); color: var(--beso-amber-ink);
+  padding: .9rem 1.1rem; border-radius: var(--beso-radius-sm);
+  font-weight: 600; text-align: left;
+}
+.child-message {
+  background: var(--beso-coral-soft); border-color: var(--beso-coral);
+}
+.child-message .message-text { font-size: 1.3rem; margin: .4rem 0 .8rem; }
+.help-card {
+  background: var(--beso-coral-soft); border: 2px solid var(--beso-coral);
+}
+.help-card h3 { color: var(--beso-danger); font-size: 1.3rem; }
+.promise-card { background: var(--beso-teal-soft); border-color: var(--beso-teal); }
+a.btn { text-decoration: none; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }

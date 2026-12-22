@@ -33,7 +33,8 @@
 // computer: 127.0.0.1:5432, user "postgres", blank password,
 // database "parent-app-db".
 //
-// PERMANENT RECORDS: alerts and arrivals are append-only. Triggers
+// PERMANENT RECORDS: alerts, arrivals and help requests are
+// append-only. Triggers
 // in schema.sql reject UPDATE/DELETE on them unless the session
 // setting beso.allow_restore is 'on', which ONLY the paths that
 // replace/remove a whole family, child or place set, inside their

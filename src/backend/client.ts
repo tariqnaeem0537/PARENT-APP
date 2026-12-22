@@ -39,8 +39,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const token = await getToken();
+async function requestWithToken<T>(path: string, token: string | null, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...opts,
     headers: {
@@ -52,6 +51,18 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error || `Request failed (${res.status})`);
   return data as T;
+}
+
+/** Parent-token request (dashboard-shaped endpoints). */
+async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
+  return requestWithToken<T>(path, await getToken(), opts);
+}
+
+/** Child device-token request (the /api/child/* endpoints). The
+ *  device token is issued at pairing and stored separately — a
+ *  child's phone never holds a parent token. */
+async function childRequest<T>(path: string, opts: RequestInit = {}): Promise<T> {
+  return requestWithToken<T>(path, await getDeviceToken(), opts);
 }
 
 const get = <T>(path: string) => request<T>(path);
@@ -195,11 +206,44 @@ export async function listMessages(childId: string): Promise<ParentMessage[]> {
 
 /** Child side: fetch my messages (marks them delivered). Uses the device token. */
 export async function fetchMyMessages(): Promise<ParentMessage[]> {
-  return get('/api/child/messages');
+  return childRequest<ParentMessage[]>('/api/child/messages');
 }
 
 export async function markMessageRead(childId: string, messageId: string): Promise<ParentMessage> {
+  // The child's "Got it" tap, with the device token. Falls back to a
+  // parent token only for the dashboard's labelled demo preview.
+  const deviceToken = await getDeviceToken();
+  if (deviceToken) {
+    return requestWithToken<ParentMessage>(
+      `/api/children/${childId}/messages/${messageId}/read`,
+      deviceToken,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  }
   return post(`/api/children/${childId}/messages/${messageId}/read`);
+}
+
+// ---------------------------------------------------------------- help
+// "I need help" (Shaun, 2026-12-22). The record is ONLY which child
+// and when — no message content is sent or stored. Permanent, like
+// alerts and arrivals; the parent sees it at the top of Alerts.
+export interface HelpRequest {
+  id: string;
+  childId: string;
+  childName?: string;
+  createdAt: string;
+}
+
+/** Child side: tell my parent I need help. Uses the device token.
+ *  Resolves only when the server has recorded it, so the help screen
+ *  can honestly say "Your parent has been told". */
+export async function requestHelp(): Promise<{ ok: boolean } & HelpRequest> {
+  return childRequest('/api/child/help', { method: 'POST', body: JSON.stringify({}) });
+}
+
+/** Parent side: help requests for my family, newest first. */
+export async function listHelpRequests(): Promise<HelpRequest[]> {
+  return get('/api/help-requests');
 }
 
 // ---------------------------------------------------------------- watch words
@@ -260,7 +304,7 @@ export async function updatePlace(
  *  endpoint that can add, change or delete a place; only a parent
  *  token can call addPlace / deletePlace above. */
 export async function fetchMyPlaces(): Promise<PlaceRow[]> {
-  return get('/api/child/places');
+  return childRequest<PlaceRow[]>('/api/child/places');
 }
 
 export async function reportLocation(childId: string, latitude: number, longitude: number): Promise<{ ok: boolean }> {
@@ -349,20 +393,25 @@ export async function generatePairingCode(childId: string): Promise<PairingGener
   return post(`/api/children/${childId}/pairing/generate`);
 }
 
-/** Child side: verify the code the child typed. No parent token needed. */
-export async function verifyPairingCode(childId: string, code: string): Promise<{
-  ok: boolean; childId: string; familyId: string; deviceToken: string;
-}> {
-  // This call is deliberately unauthenticated: the child has no account
-  // yet. The server checks the code hash, 10-minute expiry and 3 attempts.
+export interface PairingVerified {
+  ok: boolean; childId: string; childName: string;
+  familyId: string; deviceToken: string;
+}
+
+/** Child side: verify the code the child typed. Code only — a child
+ *  does not know their childId (Shaun, 2026-12-22); childId is still
+ *  accepted by the server for back-compatibility. No parent token
+ *  needed: the child has no account yet. The server checks the code
+ *  hash, 10-minute expiry and single-use. */
+export async function verifyPairingCode(code: string, childId?: string): Promise<PairingVerified> {
   const res = await fetch(`${API_URL}/api/pairing/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ childId, code }),
+    body: JSON.stringify(childId ? { childId, code } : { code }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error || `Pairing failed (${res.status})`);
-  return data as { ok: boolean; childId: string; familyId: string; deviceToken: string };
+  return data as PairingVerified;
 }
 
 /** Store the device token after pairing, so the child device can report

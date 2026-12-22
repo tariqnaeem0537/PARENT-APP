@@ -4,8 +4,9 @@
 // the same computer (DBngin works — see README.md):
 //   cd server && npm install && npm start   ->  http://localhost:3000/
 //
-// Records are permanent (Shaun, 2026-12-20): alerts and arrivals are
-// append-only history, enforced by database triggers (schema.sql).
+// Records are permanent (Shaun, 2026-12-20): alerts, arrivals and
+// help requests are append-only history, enforced by database
+// triggers (schema.sql).
 // Acknowledging an alert writes a row in alert_acknowledgements; the
 // alert itself is never edited or deleted. The one exception is a
 // backup restore, which replaces the family inside a transaction.
@@ -238,6 +239,10 @@ app.get('/api/backup', requireParent, async (req, res) => {
     arrivals: (await db.all(`SELECT * FROM arrivals WHERE child_id ${inChildren}`, childIds)).map((r) => ({
       id: r.id, childId: r.child_id, placeId: r.place_id, arrivedAt: r.arrived_at,
     })),
+    // Help requests: child + time only, no content exists to leak.
+    helpRequests: (await db.all(`SELECT * FROM help_requests WHERE child_id ${inChildren}`, childIds)).map((r) => ({
+      id: r.id, childId: r.child_id, createdAt: r.created_at,
+    })),
     messages: (await db.all('SELECT * FROM messages WHERE family_id = ?', [family.id])).map((r) => ({
       id: r.id, childId: r.child_id, text: r.text, status: r.status,
       createdAt: r.created_at, deliveredAt: r.delivered_at, readAt: r.read_at,
@@ -286,6 +291,12 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
     if (!Array.isArray(b[key])) return bad(`"${key}" is missing or is not a list.`);
     if (b[key].length > 5000) return bad(`"${key}" has implausibly many entries.`);
   }
+  // helpRequests was added 2026-12-22; older backups do not have it
+  // and must still restore (as no help requests).
+  if (b.helpRequests === undefined) b.helpRequests = [];
+  if (!Array.isArray(b.helpRequests) || b.helpRequests.length > 5000) {
+    return bad('"helpRequests" is not a list, or has implausibly many entries.');
+  }
   if (b.children.length > 50) return bad('it has more than 50 children.');
   const isStr = (v, max = 500) => typeof v === 'string' && v.length <= max;
   const optStr = (v, max = 500) => v === null || v === undefined || isStr(v, max);
@@ -331,6 +342,13 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
     if (!a || !childIds.has(a.childId) || !placeIds.has(a.placeId)) return bad('an arrival points at a child or place not in the file.');
     if (!optStr(a.arrivedAt, 40)) return bad('an arrival has a bad time.');
   }
+  for (const h of b.helpRequests) {
+    // Child + time only — a help request carrying content is rejected,
+    // same privacy rule as alerts.
+    try { assertNoForbiddenFields(h); } catch { return bad('a help request contains message content, which Beso never stores.'); }
+    if (!h || !childIds.has(h.childId)) return bad('a help request belongs to a child who is not in the file.');
+    if (!optStr(h.createdAt, 40)) return bad('a help request has a bad time.');
+  }
   for (const m of b.messages) {
     if (!m || !childIds.has(m.childId)) return bad('a message belongs to a child who is not in the file.');
     if (!isStr(m.text, 2000)) return bad('a parent message has bad text.');
@@ -364,7 +382,7 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
     try {
       const oldChildRows = await tx.all('SELECT id FROM children WHERE family_id = ?', [family.id]);
       for (const { id } of oldChildRows) {
-        for (const table of ['messages', 'arrivals', 'alerts', 'usage_daily', 'app_order', 'rules', 'places', 'pairing_codes', 'device_tokens', 'locations']) {
+        for (const table of ['messages', 'arrivals', 'alerts', 'help_requests', 'usage_daily', 'app_order', 'rules', 'places', 'pairing_codes', 'device_tokens', 'locations']) {
           await tx.run(`DELETE FROM ${table} WHERE child_id = ?`, [id]);
         }
       }
@@ -410,6 +428,9 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
       }
       for (const a of b.arrivals) {
         await tx.run('INSERT INTO arrivals (id, child_id, place_id, arrived_at) VALUES (?, ?, ?, ?)', [uid(), newChildId.get(a.childId), newPlaceId.get(a.placeId), a.arrivedAt || nowIso()]);
+      }
+      for (const h of b.helpRequests) {
+        await tx.run('INSERT INTO help_requests (id, child_id, created_at) VALUES (?, ?, ?)', [uid(), newChildId.get(h.childId), h.createdAt || nowIso()]);
       }
       for (const m of b.messages) {
         await tx.run('INSERT INTO messages (id, child_id, family_id, text, status, created_at, delivered_at, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [uid(), newChildId.get(m.childId), family.id, m.text, m.status ?? 'sent',
@@ -693,6 +714,48 @@ app.post('/api/alerts/:id/acknowledge', requireParent, async (req, res) => {
 // so old dashboard versions get a clear answer instead of a 404.
 app.delete('/api/alerts/:id', requireParent, async (req, res) => {
   return sendErr(res, 403, 'Alert records are permanent and cannot be deleted. Acknowledge it instead — it stays in the history.');
+});
+
+// ---------------------------------------------------------------- help
+// "I need help" (Shaun, 2026-12-22): the child taps the help button
+// and confirms; the server writes a permanent record of ONLY which
+// child and when — no message content is accepted or stored — and
+// the parent sees it at the top of the Alerts tab (badge counts
+// help requests not seen yet, like arrivals).
+function rowToHelpRequest(r) {
+  return {
+    id: r.id, childId: r.child_id,
+    ...(r.child_name !== undefined ? { childName: r.child_name } : {}),
+    createdAt: r.created_at,
+  };
+}
+
+app.post('/api/child/help', async (req, res) => {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const device = await childFromDeviceToken(token);
+  if (!device) return sendErr(res, 401, 'A paired child device token is required.');
+  // Any body is ignored entirely: a help request is child + time only.
+  const id = uid();
+  await db.run('INSERT INTO help_requests (id, child_id) VALUES (?, ?)', [id, device.child_id]);
+  const row = await db.get('SELECT * FROM help_requests WHERE id = ?', [id]);
+  res.status(201).json({ ok: true, ...rowToHelpRequest(row) });
+});
+
+app.get('/api/help-requests', requireParent, async (req, res) => {
+  const family = await familyFor(req);
+  if (!family) return res.json([]);
+  const rows = await db.all(
+    `SELECT h.*, c.name AS child_name
+     FROM help_requests h JOIN children c ON c.id = h.child_id
+     WHERE c.family_id = ?
+     ORDER BY h.created_at DESC LIMIT 50`,
+  [family.id]);
+  res.json(rows.map(rowToHelpRequest));
+});
+
+// Help records are permanent too — route kept for a clear answer.
+app.delete('/api/help-requests/:id', requireParent, async (req, res) => {
+  return sendErr(res, 403, 'Help request records are permanent and cannot be deleted.');
 });
 
 // ---------------------------------------------------------------- messages
@@ -1250,9 +1313,32 @@ app.post('/api/children/:id/app-order', requireParent, async (req, res) => {
 // ---------------------------------------------------------------- pairing
 // Server generates the code and stores ONLY its SHA-256 hash — never the
 // plain code. 10-minute expiry, 3 attempts, single-use (src/pairing/).
+// The child types ONLY the code (Shaun, 2026-12-22): they cannot know
+// their childId, so verify looks the pending code up by hash alone.
+// childId is still accepted for back-compatibility; when it is given,
+// wrong codes count attempts against that child's pending code as
+// before. Without it a wrong code cannot be attributed to any child,
+// so it gets a generic error and a per-address failure limit below
+// stops code guessing. Expiry and single-use are unchanged.
+const verifyFailures = new Map(); // ip -> [failure timestamps]
+function verifyRateLimited(req) {
+  const now = Date.now();
+  const recent = (verifyFailures.get(req.ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+  verifyFailures.set(req.ip, recent);
+  return recent.length >= 20;
+}
+function recordVerifyFailure(req) {
+  const list = verifyFailures.get(req.ip) || [];
+  list.push(Date.now());
+  verifyFailures.set(req.ip, list);
+}
+
 app.post('/api/children/:id/pairing/generate', requireParent, async (req, res) => {
   const found = await childInFamily(req, req.params.id);
   if (!found) return sendErr(res, 404, 'Child not found.');
+  // A fresh code replaces any earlier one still waiting for this
+  // child, so only one code per child is ever live.
+  await db.run("UPDATE pairing_codes SET status = 'expired' WHERE child_id = ? AND status = 'pending'", [found.child.id]);
   const code = String(Math.floor(100000 + crypto.randomInt(900000)));
   const codeHash = crypto.createHash('sha256').update(code).digest('hex');
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
@@ -1269,39 +1355,65 @@ app.post('/api/children/:id/pairing/generate', requireParent, async (req, res) =
 
 app.post('/api/pairing/verify', async (req, res) => {
   const { childId, code } = req.body || {};
-  if (!childId || !code) return sendErr(res, 400, 'childId and code are required.');
+  if (!code) return sendErr(res, 400, 'The 6-digit code is required.');
   const clean = String(code).replace(/[\s-]/g, '');
+  if (!/^\d{6}$/.test(clean)) return sendErr(res, 400, 'The code is 6 numbers — check it and try again.');
+  if (verifyRateLimited(req)) {
+    return sendErr(res, 429, 'Too many tries. Wait a few minutes, then ask the parent for a new code.');
+  }
   const codeHash = crypto.createHash('sha256').update(clean).digest('hex');
-  const row = await db.get(
-    "SELECT * FROM pairing_codes WHERE child_id = ? AND code_hash = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
-  [childId, codeHash]);
-  // Wrong code: count an attempt against the most recent pending code.
+  // Code-only lookup by hash; childId, when supplied, narrows it to
+  // that child (back-compatible with the original contract).
+  const matches = childId
+    ? await db.all(
+      "SELECT * FROM pairing_codes WHERE child_id = ? AND code_hash = ? AND status = 'pending' ORDER BY created_at DESC",
+    [childId, codeHash])
+    : await db.all(
+      "SELECT * FROM pairing_codes WHERE code_hash = ? AND status = 'pending' ORDER BY created_at DESC",
+    [codeHash]);
+  // The same 6 digits live for two different children at once is
+  // vanishingly unlikely, but never guess which child it belongs to.
+  if (new Set(matches.map((m) => m.child_id)).size > 1) {
+    recordVerifyFailure(req);
+    return sendErr(res, 400, 'That code does not match. Ask the parent for a new code.');
+  }
+  const row = matches[0];
+  // Wrong code: with a childId, count an attempt against that
+  // child's most recent pending code, as before. Code-only wrong
+  // codes cannot be attributed, so they only feed the rate limit.
   if (!row) {
-    const pending = await db.get(
-      "SELECT * FROM pairing_codes WHERE child_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
-    [childId]);
-    if (pending) {
-      const attempts = pending.attempts + 1;
-      const exhausted = attempts >= 3;
-      await db.run('UPDATE pairing_codes SET attempts = ?, status = ? WHERE id = ?', [attempts, exhausted ? 'expired' : 'pending', pending.id]);
-      return sendErr(res, 400, exhausted ? 'Too many attempts. Ask the parent for a new code.' : 'That code does not match. Try again.');
+    recordVerifyFailure(req);
+    if (childId) {
+      const pending = await db.get(
+        "SELECT * FROM pairing_codes WHERE child_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
+      [childId]);
+      if (pending) {
+        const attempts = pending.attempts + 1;
+        const exhausted = attempts >= 3;
+        await db.run('UPDATE pairing_codes SET attempts = ?, status = ? WHERE id = ?', [attempts, exhausted ? 'expired' : 'pending', pending.id]);
+        return sendErr(res, 400, exhausted ? 'Too many attempts. Ask the parent for a new code.' : 'That code does not match. Try again.');
+      }
     }
-    return sendErr(res, 400, 'That code does not match any child waiting to link. Ask the parent for a new code.');
+    return sendErr(res, 400, 'That code does not match. Check the numbers and try again, or ask the parent for a new code.');
   }
   if (new Date(row.expires_at).getTime() < Date.now()) {
     await db.run("UPDATE pairing_codes SET status = 'expired' WHERE id = ?", [row.id]);
+    recordVerifyFailure(req);
     return sendErr(res, 400, 'That code has expired. Ask the parent for a new code.');
   }
   if (row.attempts >= 3) {
     await db.run("UPDATE pairing_codes SET status = 'expired' WHERE id = ?", [row.id]);
+    recordVerifyFailure(req);
     return sendErr(res, 400, 'Too many attempts. Ask the parent for a new code.');
   }
   await db.run("UPDATE pairing_codes SET status = 'accepted' WHERE id = ?", [row.id]);
   await db.run("UPDATE pairing_codes SET status = 'used' WHERE id = ?", [row.id]);
-  await db.run("UPDATE children SET paired = TRUE, paired_at = ? WHERE id = ?", [nowIso(), childId]);
-  const deviceToken = await createDeviceToken(childId, row.family_id);
+  await db.run('UPDATE children SET paired = TRUE, paired_at = ? WHERE id = ?', [nowIso(), row.child_id]);
+  const deviceToken = await createDeviceToken(row.child_id, row.family_id);
+  const child = await db.get('SELECT name FROM children WHERE id = ?', [row.child_id]);
   res.json({
-    ok: true, childId, familyId: row.family_id, deviceToken,
+    ok: true, childId: row.child_id, childName: child ? child.name : '',
+    familyId: row.family_id, deviceToken,
     message: 'Paired. Next: turn on permissions on the child’s phone with the parent present — see the setup guide.',
   });
 });

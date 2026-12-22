@@ -15,9 +15,10 @@
 -- them). Safe places are street addresses only on screen; coordinates
 -- are background-only and never returned by any places endpoint.
 --
--- PERMANENT RECORDS: alerts and arrivals are append-only history.
--- BEFORE UPDATE / BEFORE DELETE triggers below reject any change to a
--- written alert or arrival. The exceptions are the paths that replace
+-- PERMANENT RECORDS: alerts, arrivals and help requests are
+-- append-only history. BEFORE UPDATE / BEFORE DELETE triggers below
+-- reject any change to a written alert, arrival or help request.
+-- The exceptions are the paths that replace
 -- or remove a whole family/child/place (backup restore, the one-time
 -- SQLite migration clean-out, deleting a child profile or a safe
 -- place): those set the session setting beso.allow_restore = 'on'
@@ -85,6 +86,10 @@ CREATE TABLE IF NOT EXISTS pairing_codes (
 );
 CREATE INDEX IF NOT EXISTS idx_pairing_child_status
   ON pairing_codes (child_id, status, created_at);
+-- Code-only pairing (2026-12-22): the child types just the 6-digit
+-- code, so verify looks pending codes up by hash alone.
+CREATE INDEX IF NOT EXISTS idx_pairing_code_hash
+  ON pairing_codes (code_hash, status);
 
 CREATE TABLE IF NOT EXISTS device_tokens (
   token_hash CHAR(64) PRIMARY KEY,
@@ -212,6 +217,19 @@ CREATE INDEX IF NOT EXISTS idx_arrivals_child ON arrivals (child_id, arrived_at)
 CREATE INDEX IF NOT EXISTS idx_arrivals_child_place
   ON arrivals (child_id, place_id, arrived_at);
 
+-- HELP REQUESTS: the child tapped "I need help" (Shaun, 2026-12-22).
+-- The record is ONLY which child and when — deliberately no message
+-- content column, same privacy rule as alerts. Permanent records —
+-- see the triggers below. The parent sees these at the top of the
+-- Alerts tab; there is no edit/delete endpoint.
+CREATE TABLE IF NOT EXISTS help_requests (
+  id CHAR(36) PRIMARY KEY,
+  child_id CHAR(36) NOT NULL REFERENCES children (id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_help_requests_child
+  ON help_requests (child_id, created_at);
+
 -- APP ORDER: the parent's own ordering of the child's app list.
 CREATE TABLE IF NOT EXISTS app_order (
   child_id CHAR(36) NOT NULL REFERENCES children (id) ON DELETE CASCADE,
@@ -222,7 +240,8 @@ CREATE TABLE IF NOT EXISTS app_order (
 
 -- ---------------------------------------------------------------------
 -- PERMANENT RECORDS (Shaun, 2026-12-20: records "not changeable").
--- Alerts and arrivals can never be edited or deleted once written —
+-- Alerts, arrivals and help requests can never be edited or deleted
+-- once written —
 -- not by the API, and not by direct SQL either. The only way through
 -- is the session setting beso.allow_restore = 'on', which ONLY the
 -- code paths that replace/remove a whole family, child or place set,
@@ -238,7 +257,11 @@ CREATE OR REPLACE FUNCTION beso_permanent_record() RETURNS trigger AS $$
 BEGIN
   IF COALESCE(current_setting('beso.allow_restore', true), 'off') <> 'on' THEN
     RAISE EXCEPTION 'Beso: % records are permanent and cannot be %.',
-      CASE TG_TABLE_NAME WHEN 'alerts' THEN 'alert' ELSE 'arrival' END,
+      CASE TG_TABLE_NAME
+        WHEN 'alerts' THEN 'alert'
+        WHEN 'help_requests' THEN 'help request'
+        ELSE 'arrival'
+      END,
       CASE TG_OP WHEN 'UPDATE' THEN 'changed' ELSE 'deleted' END;
   END IF;
   RETURN OLD;
@@ -263,4 +286,14 @@ CREATE TRIGGER trg_arrivals_no_update
 DROP TRIGGER IF EXISTS trg_arrivals_no_delete ON arrivals;
 CREATE TRIGGER trg_arrivals_no_delete
   BEFORE DELETE ON arrivals
+  FOR EACH ROW EXECUTE FUNCTION beso_permanent_record();
+
+DROP TRIGGER IF EXISTS trg_help_requests_no_update ON help_requests;
+CREATE TRIGGER trg_help_requests_no_update
+  BEFORE UPDATE ON help_requests
+  FOR EACH ROW EXECUTE FUNCTION beso_permanent_record();
+
+DROP TRIGGER IF EXISTS trg_help_requests_no_delete ON help_requests;
+CREATE TRIGGER trg_help_requests_no_delete
+  BEFORE DELETE ON help_requests
   FOR EACH ROW EXECUTE FUNCTION beso_permanent_record();

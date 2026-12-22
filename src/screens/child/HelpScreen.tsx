@@ -5,14 +5,15 @@
 // never gets the child in trouble. Kids Helpline (1800 55 1800, free,
 // 24/7 in Australia) is always on screen, not hidden behind the button.
 //
-// HONESTY NOTE: there is no SOS endpoint in the backend yet
-// (server/server.js has no /api/child/help route). onRequestHelp is
-// supplied by the navigation layer; until that endpoint exists the
-// screen must not claim a parent was notified unless the callback
-// actually succeeded. If no handler is passed, the button explains
-// that and points to Kids Helpline and a trusted grown-up instead of
-// pretending. Wire-up TODO: POST /api/child/help with the device token,
-// creating a permanent alert-style record + parent notification.
+// HONESTY NOTE: the SOS endpoint now exists (2026-12-22):
+// POST /api/child/help with the child device token creates a
+// permanent help_requests record (child + time only, no content)
+// and the parent sees it at the top of the Alerts tab. The
+// navigation layer should pass onRequestHelp={() => requestHelp()}
+// from src/backend/client.ts. The screen still must not claim a
+// parent was notified unless the callback actually succeeded; if no
+// handler is passed, the button explains that and points to Kids
+// Helpline and a trusted grown-up instead of pretending.
 
 import React, { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
