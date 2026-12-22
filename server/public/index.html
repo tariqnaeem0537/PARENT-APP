@@ -2,122 +2,159 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Beso — Parent Dashboard</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header>
-  <h1>Beso</h1>
-  <p class="tagline">Parent dashboard — local backend · demo data</p>
-  <button id="logoutBtn" class="secondary" hidden>Log out</button>
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 21s-7.5-4.9-10-9.3C.4 8.6 2.3 5 5.7 5c2 0 3.4 1.1 4.3 2.4h4C15 6.1 16.4 5 18.3 5c3.4 0 5.3 3.6 3.7 6.7C19.5 16.1 12 21 12 21z" transform="scale(.92) translate(1,0)"/></svg>
+    </span>
+    <div>
+      <h1>Beso</h1>
+      <p class="tagline">Family screen time, with love</p>
+    </div>
+  </div>
+  <button id="logoutBtn" class="btn btn-ghost" hidden>Log out</button>
 </header>
 
 <main>
-  <p id="error" class="error" hidden></p>
+  <p id="error" class="error" role="alert" hidden></p>
 
   <!-- Login / signup -->
-  <section id="authCard" class="card">
-    <h2>Sign in</h2>
-    <p>Sign in with your parent account. New here? Switch to sign-up below — a family and the 43 default watch words are created for you.</p>
+  <section id="authCard" class="card auth-card">
+    <h2>Welcome back</h2>
+    <p class="lede">Sign in to see how everyone is doing today. New here? Sign up below — we'll set up your family and the 43 default watch words for you.</p>
     <form id="authForm">
-      <label>Email <input id="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
-      <label>Password <input id="password" type="password" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters"></label>
-      <label id="familyNameRow" hidden>Family name <input id="familyName" type="text" placeholder="My family"></label>
-      <button type="submit" id="authSubmit">Sign in</button>
-      <button type="button" id="toggleAuth" class="secondary">New parent? Sign up instead</button>
-      <button type="button" id="demoBtn" class="secondary">Use the demo account</button>
+      <label class="field">Email
+        <input id="email" type="email" required autocomplete="email" placeholder="you@example.com">
+      </label>
+      <label class="field">Password
+        <input id="password" type="password" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters">
+      </label>
+      <label class="field" id="familyNameRow" hidden>Family name
+        <input id="familyName" type="text" placeholder="My family">
+      </label>
+      <button type="submit" id="authSubmit" class="btn btn-primary btn-block">Sign in</button>
+      <button type="button" id="toggleAuth" class="btn btn-secondary btn-block">New parent? Sign up instead</button>
+      <button type="button" id="demoBtn" class="btn btn-quiet btn-block">Try the demo account</button>
     </form>
     <p class="hint">Demo login: <code>demo@connectednotconsumed.app</code> / <code>demo1234</code> — demo only, delete it before any real use.</p>
   </section>
 
   <!-- Dashboard -->
   <div id="app" hidden>
-    <nav class="tabs">
-      <button data-tab="dashboard" class="active">Dashboard</button>
-      <button data-tab="alerts">Alerts <span id="alertCount" class="badge" hidden></span></button>
-      <button data-tab="words">Watch words</button>
-      <button data-tab="pairing">Pairing</button>
-    </nav>
-
-    <section id="tab-dashboard" class="tab">
-      <h2>Your family today</h2>
-      <p id="familyLine"></p>
-      <p><button type="button" id="backupBtn" class="secondary">Download a backup</button></p>
-      <p class="hint">Your family — children, rules, safe places, watch words and alerts — lives in the PostgreSQL database on this computer. Download a backup and keep it somewhere safe, so a lost or broken Mac does not lose it all. The backup never includes passwords, pairing codes or place coordinates.</p>
-      <p>
-        <label>Restore from a backup file
-          <input type="file" id="restoreFile" accept=".json,application/json">
-        </label>
-        <button type="button" id="restoreBtn" class="secondary">Restore backup</button>
-      </p>
-      <p class="hint">Restoring <strong>replaces</strong> the family shown here with the one in the backup file — children, rules, safe places, watch words and alerts. Your sign-in stays the same. Children come back unpaired, so pair each child's phone again afterwards. Tip: download a fresh backup first if you might want the current family back.</p>
-      <p id="restoreStatus" class="hint" hidden></p>
+    <section id="tab-dashboard" class="tab" aria-label="Home">
+      <h2 class="page-title">How is everyone today?</h2>
+      <p id="homeSummary" class="status-line" role="status"></p>
+      <p id="familyLine" class="hint"></p>
       <div id="childrenGrid" class="grid"></div>
+      <div id="childDetail"></div>
       <div class="card">
         <h3>Add a child</h3>
-        <form id="addChildForm" class="inline-form">
+        <p class="hint">Add each child once, then pair their phone from the Pair tab.</p>
+        <form id="addChildForm" class="form-grid">
           <label class="field">Name<input id="childName" placeholder="e.g. Tariq" required></label>
           <label class="field">Age<input id="childAge" type="number" min="4" max="17" placeholder="e.g. 12" required></label>
           <label class="field">Device<select id="childDevice">
             <option>iPhone</option><option>iPad</option>
             <option>Android phone</option><option>Android tablet</option>
           </select></label>
-          <label class="field">Daily limit (minutes)<input id="childLimit" type="number" min="30" max="600" placeholder="e.g. 180" value="180"></label>
-          <button type="submit">Add a child</button>
+          <label class="field">Daily limit (minutes)<input id="childLimit" type="number" min="30" max="600" placeholder="e.g. 180" value="180">
+            <span class="field-hint">180 minutes = 3 hours a day.</span></label>
+          <button type="submit" class="btn btn-primary">Add a child</button>
         </form>
-        <p class="hint">Daily limit is how many minutes of screen time the child gets each day — e.g. 180 is 3 hours.</p>
       </div>
-      <div id="childDetail"></div>
     </section>
 
-    <section id="tab-alerts" class="tab" hidden>
-      <h2>Alerts</h2>
-      <p>You are notified which word was used and which child — plus time and broad place. You do not read the message. Talk with your child about it.</p>
-      <h3>Arrivals</h3>
-      <p class="hint">When a child arrives at a safe place, you are notified here. Arrival and alert records are permanent — once written they cannot be changed or deleted, so the history is always there to come back to.</p>
+    <section id="tab-alerts" class="tab" aria-label="Alerts" hidden>
+      <h2 class="page-title">Alerts</h2>
+      <p class="lede">You'll see which word was used and which child — plus the time and broad place. You never read the message itself. The alert is your cue to talk with your child.</p>
+      <h3 class="section-title">Arrivals at safe places</h3>
+      <p class="hint">When a child arrives at a safe place, you'll see it here. Arrival and alert records are permanent — once written they cannot be changed or deleted, so the history is always there to come back to.</p>
       <div id="arrivalsList"></div>
-      <h3>Watch-word alerts</h3>
-      <p class="hint">Self-harm alerts: Kids Helpline 1800 55 1800 · Lifeline 13 11 14 · If a child may be in immediate danger, call 000.</p>
+      <h3 class="section-title">Watch-word alerts</h3>
+      <p class="help-line"><strong>Need help now?</strong> Kids Helpline 1800 55 1800 · Lifeline 13 11 14 · If a child may be in immediate danger, call 000.</p>
       <div id="alertsList"></div>
     </section>
 
-    <section id="tab-words" class="tab" hidden>
-      <h2>Watch words</h2>
-      <p><strong>Confidential — only you can see this list.</strong> Your child cannot see these words.</p>
-      <p>The previously discussed words are the automatic default. You can add or subtract any word — including defaults — and restore defaults.</p>
-      <form id="addWordForm" class="inline-form">
-        <input id="wordText" placeholder="Add a word or phrase…" required>
-        <select id="wordGroup">
-          <option value="grooming">Grooming / predators (red)</option>
-          <option value="self-harm">Self-harm (red)</option>
-          <option value="eating-body">Eating &amp; body image (red)</option>
-          <option value="mood">Mood &amp; mental health (amber)</option>
-          <option value="bullying">Bullying (amber)</option>
-          <option value="scams">Scams &amp; danger (red)</option>
-        </select>
-        <select id="wordTier"><option value="red">Red — notify immediately</option><option value="amber">Amber — review</option></select>
-        <button type="submit">Add word</button>
-      </form>
-      <button id="restoreDefaultsBtn" class="secondary">Restore all defaults</button>
-      <p style="margin-top:1rem"><label class="field" style="display:block;max-width:420px">Search watch words
-        <input id="wordSearch" type="search" placeholder="Search all words, e.g. bully, suicide, nude…" autocomplete="off">
-      </label></p>
+    <section id="tab-words" class="tab" aria-label="Watch words" hidden>
+      <h2 class="page-title">Watch words</h2>
+      <p class="confidential-note"><strong>Confidential — only you can see this list.</strong> Your child cannot see these words.</p>
+      <p class="lede">These are the words Beso listens for. The default set is on automatically — you can add or remove any word, including defaults, and restore the defaults any time.</p>
+      <div class="card">
+        <h3>Add a word</h3>
+        <form id="addWordForm" class="form-grid">
+          <label class="field">Word or phrase<input id="wordText" placeholder="e.g. a word that worries you" required></label>
+          <label class="field">What kind of worry is it?<select id="wordGroup">
+            <option value="grooming">Grooming / predators</option>
+            <option value="self-harm">Self-harm</option>
+            <option value="eating-body">Eating &amp; body image</option>
+            <option value="mood">Mood &amp; mental health</option>
+            <option value="bullying">Bullying</option>
+            <option value="scams">Scams &amp; danger</option>
+          </select></label>
+          <label class="field">How urgent?<select id="wordTier">
+            <option value="red">Serious — tell me straight away</option>
+            <option value="amber">Review — show me to check later</option>
+          </select></label>
+          <button type="submit" class="btn btn-primary">Add word</button>
+        </form>
+      </div>
+      <label class="field search-field">Search watch words
+        <input id="wordSearch" type="search" placeholder="Search all words, e.g. bully…" autocomplete="off">
+      </label>
       <p id="wordSearchCount" class="hint"></p>
       <div id="wordsList"></div>
+      <button id="restoreDefaultsBtn" class="btn btn-secondary">Restore all default words</button>
     </section>
 
-    <section id="tab-pairing" class="tab" hidden>
-      <h2>Pair a child's phone</h2>
-      <p>Pick a child, show them the 6-digit code, and they enter it in the app under “I'm a child”. The code lasts 10 minutes, allows 3 tries, and can only be used once. The server stores only a hash of the code — never the code itself.</p>
+    <section id="tab-pairing" class="tab" aria-label="Pair a phone" hidden>
+      <h2 class="page-title">Pair a child's phone</h2>
+      <p class="lede">Pick a child and show them the 6-digit code. They open Beso on their phone, tap “I'm a child”, and type the code in. It lasts 10 minutes, allows 3 tries, and works only once.</p>
       <div id="pairingBox"></div>
-      <p class="hint">After pairing, turn on permissions on the child's phone with the parent present — iPhone/iPad: Screen Time via Apple Family Sharing; Android: Usage Access, Accessibility and location. Permissions cannot be turned on remotely.</p>
+      <p class="hint">After pairing, turn on permissions on the child's phone with you there — iPhone/iPad: Screen Time via Apple Family Sharing; Android: Usage Access, Accessibility and location. Permissions can't be turned on remotely, and that's deliberate.</p>
     </section>
+
+    <section id="tab-settings" class="tab" aria-label="Settings and backup" hidden>
+      <h2 class="page-title">Settings &amp; backup</h2>
+      <div class="card">
+        <h3>Keep a backup</h3>
+        <p>Your family — children, rules, safe places, watch words and alerts — lives in the database on this computer. Download a backup and keep it somewhere safe, so a lost or broken Mac doesn't lose it all. The backup never includes passwords, pairing codes or place coordinates.</p>
+        <button type="button" id="backupBtn" class="btn btn-primary">Download a backup</button>
+      </div>
+      <div class="card">
+        <h3>Restore from a backup</h3>
+        <p>Restoring <strong>replaces</strong> the family shown here with the one in the backup file. Your sign-in stays the same. Children come back unpaired, so pair each child's phone again afterwards. Tip: download a fresh backup first if you might want the current family back.</p>
+        <label class="field">Backup file
+          <input type="file" id="restoreFile" accept=".json,application/json">
+        </label>
+        <button type="button" id="restoreBtn" class="btn btn-secondary">Restore backup</button>
+        <p id="restoreStatus" class="success-note" hidden></p>
+      </div>
+      <div class="card">
+        <h3>How Beso works</h3>
+        <p>Parent can block browsing and set downtime remotely. This is not a system-wide internet kill switch — your child's phone enforces the rule on itself, wherever they are. Alerts tell you which word was used and which child, never the message itself, so the conversation stays between you and your child.</p>
+        <p class="hint">This dashboard runs locally — nothing leaves this computer.</p>
+      </div>
+    </section>
+
+    <nav class="tabbar" aria-label="Main">
+      <button data-tab="dashboard" class="active" aria-current="page"><span class="tab-icon" aria-hidden="true">⌂</span>Home</button>
+      <button data-tab="alerts"><span class="tab-icon" aria-hidden="true">🔔</span>Alerts <span id="alertCount" class="badge" hidden></span></button>
+      <button data-tab="words"><span class="tab-icon" aria-hidden="true">👀</span>Words</button>
+      <button data-tab="pairing"><span class="tab-icon" aria-hidden="true">📱</span>Pair</button>
+      <button data-tab="settings"><span class="tab-icon" aria-hidden="true">⚙</span>Settings</button>
+    </nav>
   </div>
 </main>
 
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
 <footer>
-  <p>Local backend only — nothing leaves this computer. Parent can block browsing and set downtime remotely. This is not a system-wide internet kill switch: the child's phone enforces the rule on itself.</p>
+  <p>Beso — parent dashboard. Parent can block browsing and set downtime remotely; your child's phone enforces the rule on itself.</p>
 </footer>
 <script src="app.js"></script>
 </body>

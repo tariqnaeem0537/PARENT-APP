@@ -10,10 +10,17 @@
 // against a code generated on the parent's phone (see
 // src/pairing/pairing.ts). In the real app the code is sent to the
 // server, which verifies it and links the device.
-import React, { useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+//
+// UI: six big digit boxes a child can read at a glance, one hidden
+// number-pad input behind them, forgiving plain-words errors, and a
+// Join button that only lights up when all 6 numbers are in.
+
+import React, { useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { checkPairingCode, normalisePairingCode, PAIRING_CODE_MAX_ATTEMPTS } from './pairing';
 import type { PairingCode } from './pairing';
+import { FriendlyButton } from '../components/FriendlyButton';
+import { colors, radius, sharedStyles, spacing } from '../theme';
 
 export function ChildJoinScreen({
   pairing,
@@ -29,7 +36,9 @@ export function ChildJoinScreen({
 }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const inputRef = useRef<TextInput>(null);
   const attemptsLeft = PAIRING_CODE_MAX_ATTEMPTS - pairing.attempts;
+  const digits = normalisePairingCode(code).slice(0, 6);
 
   const join = () => {
     const clean = normalisePairingCode(code);
@@ -56,30 +65,111 @@ export function ChildJoinScreen({
   };
 
   return (
-    <ScrollView>
-      <Text>I&apos;m a child</Text>
-      <Text>
-        Ask your parent for the 6-number code on their phone, and type it
-        here. This links your phone to your family — it doesn&apos;t let
-        anyone read your messages.
-      </Text>
-      <View>
+    <ScrollView contentContainerStyle={sharedStyles.screen}>
+      <View style={styles.intro}>
+        <Text style={styles.heart}>💛</Text>
+        <Text style={sharedStyles.display}>I&apos;m a child</Text>
+        <Text style={sharedStyles.muted}>
+          Ask your parent for the 6-number code on their phone, and type
+          it here. This links your phone to your family — it doesn&apos;t
+          let anyone read your messages.
+        </Text>
+      </View>
+
+      <Pressable
+        onPress={() => inputRef.current?.focus()}
+        accessibilityRole="button"
+        accessibilityLabel="Type the 6-number code from your parent"
+        style={styles.boxes}
+      >
+        {Array.from({ length: 6 }, (_, i) => (
+          <View
+            key={i}
+            style={[
+              styles.box,
+              i === digits.length && styles.boxNext,
+              digits[i] !== undefined && styles.boxFilled,
+            ]}
+          >
+            <Text style={styles.digit}>{digits[i] ?? ''}</Text>
+          </View>
+        ))}
         <TextInput
+          ref={inputRef}
           value={code}
-          onChangeText={setCode}
-          placeholder="123 456"
+          onChangeText={(text) => {
+            setCode(text);
+            setError('');
+          }}
           keyboardType="number-pad"
           maxLength={7}
+          autoFocus
+          style={styles.hiddenInput}
+          accessibilityLabel="6-number code"
         />
-        <Text onPress={join}>Join my family</Text>
-      </View>
-      {error !== '' && <Text>{error}</Text>}
-      <Text>{attemptsLeft} attempt{attemptsLeft === 1 ? '' : 's'} left for this code.</Text>
-      <Text>
+      </Pressable>
+
+      {error !== '' && (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      )}
+
+      <FriendlyButton
+        label="Join my family"
+        onPress={join}
+        disabled={digits.length !== 6}
+        accessibilityHint={
+          digits.length !== 6 ? 'Type all 6 numbers first' : 'Links this phone to your family'
+        }
+      />
+
+      <Text style={[sharedStyles.small, styles.centred]}>
+        {attemptsLeft} attempt{attemptsLeft === 1 ? '' : 's'} left for this code.
+      </Text>
+      <Text style={[sharedStyles.muted, styles.centred]}>
         Next, your parent will sit with you and turn on the permissions
         this app needs on your phone.
       </Text>
     </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  intro: { gap: spacing.sm, paddingTop: spacing.sm },
+  heart: { fontSize: 44 },
+  boxes: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  box: {
+    flex: 1,
+    aspectRatio: 0.82,
+    minHeight: 64,
+    borderRadius: radius.lg,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boxNext: { borderColor: colors.teal },
+  boxFilled: { backgroundColor: colors.tealSoft, borderColor: colors.teal },
+  digit: { fontSize: 32, fontWeight: '800', color: colors.ink },
+  hiddenInput: {
+    position: 'absolute',
+    opacity: 0,
+    width: '100%',
+    height: '100%',
+  },
+  errorCard: {
+    backgroundColor: colors.amberSoft,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+  },
+  errorText: { ...sharedStyles.body, color: colors.ink },
+  centred: { textAlign: 'center' },
+});
+
 export default ChildJoinScreen;

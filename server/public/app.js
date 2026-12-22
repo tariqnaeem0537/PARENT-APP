@@ -10,9 +10,26 @@ let arrivals = [];
 let words = [];
 let signupMode = false;
 let selectedChildId = null;
+let childDetails = {};
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = $('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3500);
+}
+function fmtMins(mins) {
+  const m = Math.max(0, Math.round(mins || 0));
+  if (m < 60) return m + ' min';
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} hr ${r} min` : `${h} hr`;
+}
 
 function showError(msg) {
   const el = $('error');
@@ -97,6 +114,7 @@ $('backupBtn').onclick = async () => {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    showToast('Backup downloaded — keep it somewhere safe.');
   } catch (err) {
     showError(err.message);
   }
@@ -134,7 +152,8 @@ $('restoreBtn').onclick = async () => {
     status.hidden = false;
     status.textContent = `Restored: ${data.restored.children} children, ${data.restored.places} safe places, ` +
       `${data.restored.watchWords} watch words, ${data.restored.alerts} alerts. ` +
-      'Children are unpaired now — pair each phone again from the Pairing tab.';
+      'Children are unpaired now — pair each phone again from the Pair tab.';
+    showToast('Backup restored.');
   } catch (err) {
     showError(err.message);
   }
@@ -169,10 +188,11 @@ function updateAlertBadge() {
   $('alertCount').hidden = n === 0;
   $('alertCount').textContent = n;
 }
-document.querySelectorAll('.tabs button').forEach((btn) => {
+document.querySelectorAll('.tabbar button').forEach((btn) => {
   btn.onclick = () => {
-    document.querySelectorAll('.tabs button').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tabbar button').forEach((b) => { b.classList.remove('active'); b.removeAttribute('aria-current'); });
     btn.classList.add('active');
+    btn.setAttribute('aria-current', 'page');
     document.querySelectorAll('.tab').forEach((t) => { t.hidden = true; });
     $('tab-' + btn.dataset.tab).hidden = false;
     if (btn.dataset.tab === 'alerts') { markAlertsSeen(); updateAlertBadge(); }
@@ -186,9 +206,14 @@ async function refreshAll() {
     family = me.family;
     $('familyLine').textContent = family ? `Family: ${family.name}` : '';
     children = await api('/api/children');
+    childDetails = {};
+    await Promise.all(children.map(async (c) => {
+      try { childDetails[c.id] = await api('/api/children/' + c.id); } catch { /* card falls back to basics */ }
+    }));
     alerts = await api('/api/alerts');
     arrivals = await api('/api/arrivals');
     words = await api('/api/watch-words');
+    renderHomeSummary();
     renderChildren();
     renderAlerts();
     renderArrivals();
@@ -208,20 +233,63 @@ async function refreshAll() {
   }
 }
 
+function renderHomeSummary() {
+  const el = $('homeSummary');
+  if (!el) return;
+  const needAttention = alerts.filter((a) => !a.acknowledged).length;
+  el.classList.toggle('attention', needAttention > 0);
+  if (!children.length) el.textContent = 'Add your first child below to get started.';
+  else if (needAttention) el.textContent = `${needAttention} alert${needAttention === 1 ? '' : 's'} need${needAttention === 1 ? 's' : ''} your attention — tap Alerts below.`;
+  else el.textContent = 'All quiet — no alerts need your attention. 💛';
+}
+
 function renderChildren() {
   const grid = $('childrenGrid');
-  if (!children.length) { grid.innerHTML = '<p>No children added yet.</p>'; return; }
-  grid.innerHTML = children.map((c) => `
-    <div class="card">
-      <h3>${esc(c.name)} <span class="pill ${c.paired ? 'green' : 'grey'}">${c.paired ? 'Paired' : 'Not paired yet'}</span></h3>
-      <p class="muted">${c.age} · ${esc(c.device)} · ${c.dailyLimitMinutes} min/day</p>
-      <p>Internet browsing: <strong>${c.internetOn ? 'On' : 'Blocked'}</strong></p>
-      <p class="muted">Downtime ${esc(c.downtimeStart)}–${esc(c.downtimeEnd)}</p>
-      ${(() => { const a = arrivals.filter((x) => x.childId === c.id)[0]; return a ? `<p><span class="pill green">Arrived</span> ${esc(a.placeName)} · ${new Date(a.arrivedAt).toLocaleString()}</p>` : ''; })()}
-      <button data-open="${c.id}">Open ${esc(c.name)}</button>
-      <button data-message="${c.id}" class="secondary">Message ${esc(c.name)}</button>
-    </div>`).join('');
+  if (!children.length) {
+    grid.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">🌱</span>
+      <p><strong>No children added yet.</strong></p>
+      <p class="muted">Add your first child below, then pair their phone from the Pair tab.</p></div>`;
+    return;
+  }
+  grid.innerHTML = children.map((c) => {
+    const d = childDetails[c.id] || {};
+    const used = d.totalMinutesToday != null ? d.totalMinutesToday : null;
+    const limit = c.dailyLimitMinutes || 180;
+    const pct = used != null && limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+    const barClass = used != null && used > limit ? 'over' : pct >= 80 ? 'near' : '';
+    const childAlerts = alerts.filter((a) => a.childId === c.id && !a.acknowledged).length;
+    const a = arrivals.filter((x) => x.childId === c.id)[0];
+    return `
+    <div class="card child-card">
+      <h3>${esc(c.name)} <span class="pill ${c.paired ? 'green' : 'grey'}">${c.paired ? 'Phone paired' : 'Not paired yet'}</span>${childAlerts ? ` <span class="pill red">${childAlerts} alert${childAlerts === 1 ? '' : 's'}</span>` : ''}</h3>
+      <p class="child-meta">${c.age} years old · ${esc(c.device)}</p>
+      ${used != null ? `<div class="progress">
+        <div class="progress-label"><span>Screen time today</span><span>${fmtMins(used)} of ${fmtMins(limit)}</span></div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="${limit}" aria-valuenow="${Math.min(used, limit)}" aria-label="${esc(c.name)} screen time today"><div class="progress-fill ${barClass}" style="width:${pct}%"></div></div>
+        <p class="hint" style="margin:.35rem 0 0">${used > limit ? 'Over today\'s limit.' : fmtMins(limit - used) + ' left today.'}</p>
+      </div>` : ''}
+      <p class="child-place">${a ? `<span class="pill green">Arrived</span> ${esc(a.placeName)} · ${new Date(a.arrivedAt).toLocaleString()}` : '<span class="muted">No safe-place arrival yet today.</span>'}</p>
+      <p class="child-place">Browsing: <strong>${c.internetOn ? 'On' : 'Paused'}</strong> <span class="muted">· Downtime ${esc(c.downtimeStart)}–${esc(c.downtimeEnd)}</span></p>
+      <div class="child-actions">
+        <button data-message="${c.id}" class="btn btn-secondary">Message</button>
+        <button data-pause="${c.id}" class="btn ${c.internetOn ? 'btn-coral' : 'btn-primary'}">${c.internetOn ? 'Pause browsing' : 'Resume browsing'}</button>
+        <button data-open="${c.id}" class="btn btn-primary">View ${esc(c.name)}</button>
+      </div>
+    </div>`;
+  }).join('');
   grid.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => openChild(b.dataset.open); });
+  grid.querySelectorAll('[data-pause]').forEach((b) => {
+    b.onclick = async () => {
+      const c = children.find((x) => x.id === b.dataset.pause);
+      if (!c) return;
+      b.disabled = true;
+      try {
+        await api('/api/children/' + c.id, { method: 'PATCH', body: JSON.stringify({ internetOn: !c.internetOn }) });
+        showToast(c.internetOn ? `Browsing paused for ${c.name}.` : `Browsing back on for ${c.name}.`);
+        await refreshAll();
+      } catch (err) { showError(err.message); b.disabled = false; }
+    };
+  });
   grid.querySelectorAll('[data-message]').forEach((b) => {
     b.onclick = async () => { await openChild(b.dataset.message); $('messageText').focus(); $('messageText').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   });
@@ -247,9 +315,13 @@ async function openChild(id) {
         <button id="saveChildEdit">Save</button><button id="cancelChildEdit" class="secondary" type="button">Cancel</button>
       </div>
       <div class="collapse-body" data-body="today">
-      ${detail.paired ? '' : `<p><span class="pill grey">Not paired yet</span> ${esc(detail.name)}'s phone isn't paired yet, so there is no screen time, no safe places and no arrivals to show. Pair it from the <strong>Setup</strong> tab — once it is paired, this page fills in exactly like Mia's and Jack's.</p>`}
-      <p><strong>${detail.totalMinutesToday} min used</strong> of ${detail.dailyLimitMinutes} min allowed today</p>
-      <div class="row app-row muted" style="font-size:.85rem;border-bottom:1px solid var(--line)"><span></span><span>App</span><span class="app-num">Actual</span><span class="app-num">Allowed</span><span></span></div>
+      ${detail.paired ? '' : `<div class="empty-state"><span class="empty-icon" aria-hidden="true">📱</span><p><strong>${esc(detail.name)}'s phone isn't paired yet.</strong></p><p class="muted">Until it's linked there's no screen time, safe places or arrivals to show. Pair it from the <strong>Pair</strong> tab below — then this page fills in.</p></div>`}
+      <div class="progress">
+        <div class="progress-label"><span>Screen time today</span><span>${fmtMins(detail.totalMinutesToday)} of ${fmtMins(detail.dailyLimitMinutes)}</span></div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="${detail.dailyLimitMinutes}" aria-valuenow="${Math.min(detail.totalMinutesToday, detail.dailyLimitMinutes)}" aria-label="${esc(detail.name)} screen time today"><div class="progress-fill ${detail.totalMinutesToday > detail.dailyLimitMinutes ? 'over' : detail.totalMinutesToday >= detail.dailyLimitMinutes * 0.8 ? 'near' : ''}" style="width:${detail.dailyLimitMinutes > 0 ? Math.min(100, Math.round(detail.totalMinutesToday / detail.dailyLimitMinutes * 100)) : 0}%"></div></div>
+        <p class="hint" style="margin:.35rem 0 0">${detail.totalMinutesToday > detail.dailyLimitMinutes ? 'Over today\'s limit.' : fmtMins(detail.dailyLimitMinutes - detail.totalMinutesToday) + ' left today.'}</p>
+      </div>
+      <div class="row app-row app-row-head muted" style="font-size:.85rem"><span></span><span>App</span><span class="app-num">Used</span><span class="app-num">Allowed</span><span class="app-btns"></span></div>
       ${detail.usageToday.map((u) => `<div class="row app-row" draggable="true" data-app="${esc(u.appName)}"><span class="drag-handle" title="Hold and drag to move this app up or down">⠿</span><span>${esc(u.appName)} <span class="muted">${esc(u.category)}</span></span><span class="app-num">${u.minutesToday} min</span><span class="app-num">${u.limitMinutes != null ? u.limitMinutes + ' min' : 'no limit'}</span><span class="app-btns"><button data-limit-app="${esc(u.appName)}" data-limit-delta="-5" class="secondary" title="Allow 5 minutes less">−</button> <button data-limit-app="${esc(u.appName)}" data-limit-delta="5" class="secondary" title="Allow 5 minutes more">+</button> <button data-remove-app="${esc(u.appName)}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No screen time tracked yet today.</p>'}
       <p class="hint">Hold the <strong>⠿</strong> handle next to an app and drag it up or down to put the apps in whatever order you want — the order is saved.</p>
       <p class="hint">+ and − change the time allowed on that app by 5 minutes. Reset limits puts the daily limit back to 180 minutes (3 hours), YouTube to 60 minutes allowed, and every other app back to unlimited. Remove takes the app off this list and off Per-app rules as well. To block an app without removing it, use Block under Per-app rules below.</p>
@@ -344,6 +416,7 @@ async function openChild(id) {
     if (!Number.isInteger(dailyLimitMinutes) || dailyLimitMinutes < 30) { showError('Daily limit must be 30 minutes or more.'); return; }
     try {
       await api('/api/children/' + id, { method: 'PATCH', body: JSON.stringify({ name, age, device: $('editChildDevice').value, dailyLimitMinutes }) });
+      showToast('Saved.');
       await refreshAll(); await openChild(id);
     } catch (err) { showError(err.message); }
   };
@@ -485,6 +558,7 @@ async function openChild(id) {
     const text = $('messageText').value.trim();
     if (!text) { showError('Type a message first.'); return; }
     await api('/api/children/' + id + '/messages', { method: 'POST', body: JSON.stringify({ text }) });
+    showToast(`Message sent to ${detail.name}.`);
     await refreshAll(); await openChild(id);
   };
   $('childDetail').querySelectorAll('[data-got-it]').forEach((b) => {
@@ -516,6 +590,7 @@ async function openChild(id) {
     b.onclick = async () => {
       try {
         await api('/api/children/' + id + '/places/' + b.dataset.testArrival + '/test-arrival', { method: 'POST' });
+        showToast('Test arrival recorded — check the Alerts tab.');
         await refreshAll(); await openChild(id);
       } catch (err) { showError(err.message); }
     };
@@ -573,6 +648,7 @@ $('addChildForm').onsubmit = async (e) => {
       device: $('childDevice').value, dailyLimitMinutes: Number($('childLimit').value) || 180,
     }) });
     $('addChildForm').reset();
+    showToast('Child added — now pair their phone from the Pair tab.');
     await refreshAll();
   } catch (err) { showError(err.message); }
 };
@@ -584,7 +660,7 @@ $('addChildForm').onsubmit = async (e) => {
 function renderArrivals() {
   const list = $('arrivalsList');
   if (!list) return;
-  if (!arrivals.length) { list.innerHTML = '<p class="muted">No arrivals yet.</p>'; return; }
+  if (!arrivals.length) { list.innerHTML = '<div class="empty-state"><span class="empty-icon" aria-hidden="true">📍</span><p><strong>No arrivals yet.</strong></p><p class="muted">When a child gets to a safe place, you\'ll see it here.</p></div>'; return; }
   list.innerHTML = arrivals.map((a) => `
     <div class="card">
       <span class="pill green">Arrived</span>
@@ -600,7 +676,7 @@ function childName(id) {
 }
 function renderAlerts() {
   const list = $('alertsList');
-  if (!alerts.length) { list.innerHTML = '<p>No alerts yet.</p>'; return; }
+  if (!alerts.length) { list.innerHTML = '<div class="empty-state"><span class="empty-icon" aria-hidden="true">💛</span><p><strong>All quiet.</strong></p><p class="muted">No watch-word alerts. If one ever appears, it will show the word, your child, the time and the broad place — never the message itself.</p></div>'; return; }
   list.innerHTML = alerts.map((a) => `
     <div class="card">
       <span class="pill ${a.tier}">${a.tier === 'red' ? 'Serious' : 'Review'}</span>
@@ -613,7 +689,7 @@ function renderAlerts() {
   // how you clear one from the badge — the record itself stays in the
   // history and cannot be edited or deleted.
   list.querySelectorAll('[data-ack]').forEach((b) => {
-    b.onclick = async () => { await api('/api/alerts/' + b.dataset.ack + '/acknowledge', { method: 'POST' }); await refreshAll(); };
+    b.onclick = async () => { await api('/api/alerts/' + b.dataset.ack + '/acknowledge', { method: 'POST' }); showToast('Acknowledged — the record stays in your history.'); await refreshAll(); };
   });
 }
 
@@ -626,11 +702,12 @@ function renderWords() {
   if (countEl) countEl.textContent = q ? `Showing ${shown.length} of ${words.length} words matching “${wordSearch.trim()}”.` : `${words.length} words in the library.`;
   const groups = {};
   for (const w of shown) { (groups[w.groupId] = groups[w.groupId] || []).push(w); }
+  const groupLabels = { grooming: 'Grooming / predators', 'self-harm': 'Self-harm', 'eating-body': 'Eating & body image', mood: 'Mood & mental health', bullying: 'Bullying', scams: 'Scams & danger' };
   $('wordsList').innerHTML = Object.entries(groups).map(([g, list]) => `
-    <div class="card word-group"><h3>${esc(g)}</h3>
+    <div class="card word-group"><h3>${esc(groupLabels[g] || g)}</h3>
       ${list.map((w) => `<div class="row" data-word-row="${w.id}">
-        <span>“${esc(w.word)}” <span class="pill ${w.tier}">${w.tier}</span> ${w.isDefault ? '<span class="pill grey">Default</span>' : '<span class="pill grey">Yours</span>'} ${w.enabled ? '' : '<span class="pill grey">Off</span>'}</span>
-        <span>
+        <span>“${esc(w.word)}” <span class="pill ${w.tier}">${w.tier === 'red' ? 'Serious' : 'Review'}</span> ${w.isDefault ? '<span class="pill grey">Default</span>' : '<span class="pill grey">Yours</span>'} ${w.enabled ? '' : '<span class="pill grey">Off</span>'}</span>
+        <span class="row-actions">
           <button data-edit-word="${w.id}" class="secondary">Edit</button>
           <button data-toggle-word="${w.id}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
           <button data-del-word="${w.id}" class="danger">Remove</button>
@@ -684,22 +761,27 @@ $('addWordForm').onsubmit = async (e) => {
       word: $('wordText').value.trim(), groupId: $('wordGroup').value, tier: $('wordTier').value,
     }) });
     $('wordText').value = '';
+    showToast('Watch word added.');
     await refreshAll();
   } catch (err) { showError(err.message); }
 };
 $('restoreDefaultsBtn').onclick = async () => {
-  await api('/api/watch-words/restore-defaults', { method: 'POST', body: JSON.stringify({}) });
-  await refreshAll();
+  if (!confirm('Restore the default watch words? Words you added yourself stay; defaults you removed come back.')) return;
+  try {
+    await api('/api/watch-words/restore-defaults', { method: 'POST', body: JSON.stringify({}) });
+    showToast('Default watch words restored.');
+    await refreshAll();
+  } catch (err) { showError(err.message); }
 };
 
 // --- pairing ---
 function renderPairing() {
   $('pairingBox').innerHTML = children.map((c) => `
     <div class="card"><h3>${esc(c.name)}</h3>
-      <p>${c.paired ? 'Paired ✓' : 'Not paired yet — rules do not apply until the phone is linked.'}</p>
-      <button data-pair="${c.id}">Generate a 6-digit code</button>
+      <p>${c.paired ? 'Paired ✓ — this phone is linked.' : 'Not paired yet — rules do not apply until the phone is linked.'}</p>
+      <button data-pair="${c.id}" class="btn btn-primary">Show a 6-digit code</button>
       <div id="code-${c.id}"></div>
-    </div>`).join('') || '<p>Add a child first.</p>';
+    </div>`).join('') || '<div class="empty-state"><span class="empty-icon" aria-hidden="true">📱</span><p><strong>Add a child first.</strong></p><p class="muted">Once a child is on the Home tab, you can pair their phone here.</p></div>';
   $('pairingBox').querySelectorAll('[data-pair]').forEach((b) => {
     b.onclick = async () => {
       const data = await api('/api/children/' + b.dataset.pair + '/pairing/generate', { method: 'POST', body: JSON.stringify({}) });
