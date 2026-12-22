@@ -69,14 +69,17 @@ async function api(path, opts = {}) {
 }
 
 // One top-level screen at a time: role picker, parent sign-in,
-// parent dashboard, or the child side. Log out belongs to the
-// dashboard only.
+// parent dashboard, or the child side. Log out shows on the parent
+// dashboard and on the paired child's home (Shaun, 2026-12-22) —
+// never on sign-in, the role picker, or the child's join screen.
+let currentScreen = 'role';
 function showScreen(name) {
+  currentScreen = name;
   $('roleCard').hidden = name !== 'role';
   $('authCard').hidden = name !== 'auth';
   $('app').hidden = name !== 'app';
   $('childApp').hidden = name !== 'child';
-  $('logoutBtn').hidden = name !== 'app';
+  $('logoutBtn').hidden = !(name === 'app' || (name === 'child' && childToken));
   showError('');
   window.scrollTo(0, 0);
 }
@@ -125,6 +128,15 @@ $('authForm').onsubmit = async (e) => {
   }
 };
 $('logoutBtn').onclick = async () => {
+  if (currentScreen === 'child') {
+    // Child log out = unpair this browser; a new parent code is
+    // needed to join again. Same flow as the Unpair button.
+    if (!confirm('Log out? You will need a new code from your parent to join again.')) return;
+    clearChildPairing();
+    showScreen('role');
+    showToast('Logged out. Ask your parent for a new code any time.');
+    return;
+  }
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* already out */ }
   token = ''; localStorage.removeItem('cnc_token');
   Object.keys(pairingPollers).forEach(stopPairingPoll);
