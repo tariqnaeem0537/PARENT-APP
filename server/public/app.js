@@ -23,6 +23,15 @@ let words = [];
 let signupMode = false;
 let selectedChildId = null;
 let childDetails = {};
+// Pairing feedback (Shaun, 2026-12-22): remember who was paired at the
+// last fetch so a child pairing on another phone/browser is announced,
+// and keep each Pair-tab code's waiting/success state across re-renders
+// (a background refresh must not wipe the code off the screen).
+let prevPaired = {};
+let childrenLoaded = false;
+let refreshInFlight = false;
+const pairingState = {}; // childId -> {formattedCode, expiresAt, status}
+const pairingPollers = {}; // childId -> interval id
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -118,6 +127,8 @@ $('authForm').onsubmit = async (e) => {
 $('logoutBtn').onclick = async () => {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* already out */ }
   token = ''; localStorage.removeItem('cnc_token');
+  Object.keys(pairingPollers).forEach(stopPairingPoll);
+  prevPaired = {}; childrenLoaded = false;
   setLoggedIn(false);
 };
 
@@ -226,23 +237,49 @@ function updateAlertBadge() {
   $('alertCount').textContent = n;
 }
 document.querySelectorAll('.tabbar button').forEach((btn) => {
-  btn.onclick = () => {
+  btn.onclick = async () => {
     document.querySelectorAll('.tabbar button').forEach((b) => { b.classList.remove('active'); b.removeAttribute('aria-current'); });
     btn.classList.add('active');
     btn.setAttribute('aria-current', 'page');
     document.querySelectorAll('.tab').forEach((t) => { t.hidden = true; });
     $('tab-' + btn.dataset.tab).hidden = false;
+    // Always show fresh data on a tab switch (Shaun, 2026-12-22): a
+    // child may have paired, arrived or asked for help since the last
+    // fetch — the dashboard must not keep saying "not paired yet".
+    await refreshAll({ silent: true });
     if (btn.dataset.tab === 'alerts') { markAlertsSeen(); updateAlertBadge(); }
   };
 });
 
 // --- dashboard ---
-async function refreshAll() {
+// silent refreshes (tab switch, polling, returning to the tab) update
+// in place without error banners, and never interrupt typing: if the
+// parent is mid-edit in a dashboard field, a silent refresh waits for
+// the next tick. A child who became paired since the last fetch is
+// announced with a toast wherever the parent currently is.
+async function refreshAll(opts = {}) {
+  if (!token || refreshInFlight) return;
+  if (opts.silent) {
+    const ae = document.activeElement;
+    if (ae && $('app').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+  }
+  refreshInFlight = true;
   try {
     const me = await api('/api/auth/me');
     family = me.family;
     $('familyLine').textContent = family ? `Family: ${family.name}` : '';
     children = await api('/api/children');
+    if (childrenLoaded) {
+      for (const c of children) {
+        if (c.paired && !prevPaired[c.id]) {
+          showToast(`🎉 ${c.name}'s phone is paired — you're all set.`);
+          if (pairingState[c.id]) pairingState[c.id].status = 'paired';
+          stopPairingPoll(c.id);
+        }
+      }
+    }
+    prevPaired = Object.fromEntries(children.map((c) => [c.id, Boolean(c.paired)]));
+    childrenLoaded = true;
     childDetails = {};
     await Promise.all(children.map(async (c) => {
       try { childDetails[c.id] = await api('/api/children/' + c.id); } catch { /* card falls back to basics */ }
@@ -262,15 +299,32 @@ async function refreshAll() {
     if (!$('tab-alerts').hidden) markAlertsSeen();
     updateAlertBadge();
   } catch (err) {
-    showError(err.message);
+    if (!opts.silent) showError(err.message);
     // A stale token (e.g. from an old database) must not leave the
     // dashboard showing with no sign-in form. Send the user back to login.
     if (/not signed in|unauthori[sz]ed|401/i.test(err.message)) {
       token = ''; localStorage.removeItem('cnc_token');
       setLoggedIn(false);
     }
+  } finally {
+    refreshInFlight = false;
   }
 }
+
+// Keep the dashboard live while it is on screen: light polling every
+// 30 seconds, plus an immediate refresh when the tab/window regains
+// visibility or focus (e.g. parent switches back from the child's
+// phone). Polling pauses while the page is hidden or signed out.
+function dashboardVisible() {
+  return Boolean(token) && !$('app').hidden && document.visibilityState === 'visible';
+}
+setInterval(() => { if (dashboardVisible()) refreshAll({ silent: true }); }, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (dashboardVisible()) refreshAll({ silent: true });
+});
+window.addEventListener('focus', () => {
+  if (dashboardVisible()) refreshAll({ silent: true });
+});
 
 function renderHomeSummary() {
   const el = $('homeSummary');
@@ -835,19 +889,80 @@ $('restoreDefaultsBtn').onclick = async () => {
 };
 
 // --- pairing ---
+// After a code is shown, poll its status every 3 seconds until the
+// child enters it or it expires (Shaun, 2026-12-22) — the parent must
+// see success here, not a stale "not paired yet". State lives in
+// pairingState so background refreshes re-render the same code/waiting
+// message instead of wiping it.
+function stopPairingPoll(childId) {
+  if (pairingPollers[childId]) { clearInterval(pairingPollers[childId]); delete pairingPollers[childId]; }
+}
+function startPairingPoll(child) {
+  stopPairingPoll(child.id);
+  pairingPollers[child.id] = setInterval(async () => {
+    if (!token) { stopPairingPoll(child.id); return; }
+    const st = pairingState[child.id];
+    if (!st || st.status !== 'waiting') { stopPairingPoll(child.id); return; }
+    try {
+      const s = await api('/api/children/' + child.id + '/pairing/status');
+      // pairedAt must be after this code was shown, so re-pairing an
+      // already-paired child doesn't claim instant success.
+      if (s.paired && s.pairedAt && new Date(s.pairedAt).getTime() >= st.generatedAt) {
+        st.status = 'paired';
+        stopPairingPoll(child.id);
+        renderPairing();
+        showToast(`🎉 ${child.name}'s phone is paired — you're all set.`);
+        await refreshAll({ silent: true });
+      } else if (!s.codePending || Date.now() > new Date(st.expiresAt).getTime()) {
+        st.status = 'expired';
+        stopPairingPoll(child.id);
+        renderPairing();
+      }
+    } catch { /* transient — keep waiting until expiry */ }
+  }, 3000);
+}
+function pairingCodeHtml(c) {
+  const st = pairingState[c.id];
+  if (st && st.status === 'paired') {
+    return `<p class="pair-success" role="status">🎉 ${esc(c.name)}'s phone is paired — you're all set.</p>`;
+  }
+  if (!st) {
+    return c.paired ? `<p class="pair-success" role="status">🎉 ${esc(c.name)}'s phone is paired — you're all set.</p>` : '';
+  }
+  if (st.status === 'waiting') {
+    return `
+        <p class="big-code">${esc(st.formattedCode)}</p>
+        <p class="muted">Expires ${new Date(st.expiresAt).toLocaleTimeString()} · single-use · on their phone: “I'm a child”, then type this code</p>
+        <p class="pair-waiting" role="status">⏳ Waiting for ${esc(c.name)} to enter the code…</p>`;
+  }
+  if (st.status === 'expired') {
+    return `<p class="pair-expired" role="status">That code expired before it was used. Show a new code and try again.</p>`;
+  }
+  return '';
+}
 function renderPairing() {
-  $('pairingBox').innerHTML = children.map((c) => `
+  $('pairingBox').innerHTML = children.map((c) => {
+    const st = pairingState[c.id];
+    const paired = c.paired || (st && st.status === 'paired');
+    const btnLabel = paired ? 'Pair another phone' : (st && st.status === 'expired' ? 'Show a new code' : 'Show a 6-digit code');
+    return `
     <div class="card"><h3>${esc(c.name)}</h3>
-      <p>${c.paired ? 'Paired ✓ — this phone is linked.' : 'Not paired yet — rules do not apply until the phone is linked.'}</p>
-      <button data-pair="${c.id}" class="btn btn-primary">Show a 6-digit code</button>
-      <div id="code-${c.id}"></div>
-    </div>`).join('') || '<div class="empty-state"><span class="empty-icon" aria-hidden="true">📱</span><p><strong>Add a child first.</strong></p><p class="muted">Once a child is on the Home tab, you can pair their phone here.</p></div>';
+      <p>${paired ? 'Paired ✓ — this phone is linked.' : 'Not paired yet — rules do not apply until the phone is linked.'}</p>
+      <button data-pair="${c.id}" class="btn btn-primary">${btnLabel}</button>
+      <div id="code-${c.id}">${pairingCodeHtml(c)}</div>
+    </div>`;
+  }).join('') || '<div class="empty-state"><span class="empty-icon" aria-hidden="true">📱</span><p><strong>Add a child first.</strong></p><p class="muted">Once a child is on the Home tab, you can pair their phone here.</p></div>';
   $('pairingBox').querySelectorAll('[data-pair]').forEach((b) => {
     b.onclick = async () => {
-      const data = await api('/api/children/' + b.dataset.pair + '/pairing/generate', { method: 'POST', body: JSON.stringify({}) });
-      $('code-' + b.dataset.pair).innerHTML = `
-        <p class="big-code">${esc(data.formattedCode)}</p>
-        <p class="muted">Expires ${new Date(data.expiresAt).toLocaleTimeString()} · single-use · on their phone: “I'm a child”, then type this code</p>`;
+      const child = children.find((x) => x.id === b.dataset.pair);
+      if (!child) return;
+      b.disabled = true;
+      try {
+        const data = await api('/api/children/' + child.id + '/pairing/generate', { method: 'POST', body: JSON.stringify({}) });
+        pairingState[child.id] = { formattedCode: data.formattedCode, expiresAt: data.expiresAt, status: 'waiting', generatedAt: Date.now() - 1000 };
+        renderPairing();
+        startPairingPoll(child);
+      } catch (err) { showError(err.message); b.disabled = false; }
     };
   });
 }
@@ -1037,7 +1152,7 @@ $('childJoinBtn').onclick = async () => {
     rememberRole('child');
     digitBoxes.forEach((b) => { b.value = ''; });
     syncJoinButton();
-    showToast(childNameStored ? `Welcome, ${childNameStored}! 💛` : 'Welcome! 💛');
+    showToast(childNameStored ? `🎉 You're paired with your parent — welcome, ${childNameStored}!` : "🎉 You're paired with your parent!");
     await loadChildHome();
   } catch (err) {
     // Gentle, plain words; the server's message is already plain.

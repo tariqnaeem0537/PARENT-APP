@@ -1353,6 +1353,27 @@ app.post('/api/children/:id/pairing/generate', requireParent, async (req, res) =
   });
 });
 
+// Pairing status for the parent's Pair tab (Shaun, 2026-12-22): the
+// dashboard polls this while a code is on screen so the parent sees
+// "paired" the moment the child enters it. Never exposes the code or
+// its hash — only whether the child is paired and whether a code is
+// still waiting, with its expiry.
+app.get('/api/children/:id/pairing/status', requireParent, async (req, res) => {
+  const found = await childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const pending = await db.get(
+    "SELECT expires_at FROM pairing_codes WHERE child_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
+  [found.child.id]);
+  const codeExpiresAt = pending ? new Date(pending.expires_at).toISOString() : null;
+  res.json({
+    childId: found.child.id,
+    paired: Boolean(found.child.paired),
+    pairedAt: found.child.paired_at ? new Date(found.child.paired_at).toISOString() : null,
+    codePending: Boolean(pending) && new Date(codeExpiresAt).getTime() > Date.now(),
+    codeExpiresAt,
+  });
+});
+
 app.post('/api/pairing/verify', async (req, res) => {
   const { childId, code } = req.body || {};
   if (!code) return sendErr(res, 400, 'The 6-digit code is required.');
