@@ -230,6 +230,21 @@ CREATE TABLE IF NOT EXISTS help_requests (
 CREATE INDEX IF NOT EXISTS idx_help_requests_child
   ON help_requests (child_id, created_at);
 
+-- LIMIT ALERTS: a child passed a per-app time limit (Shaun,
+-- 2026-12-22). Written today by the child-side TEST tool that
+-- simulates app use; later by real usage reporting from the child's
+-- phone. One per child/app/day. Permanent records — see triggers.
+CREATE TABLE IF NOT EXISTS limit_alerts (
+  id CHAR(36) PRIMARY KEY,
+  child_id CHAR(36) NOT NULL REFERENCES children (id) ON DELETE CASCADE,
+  app_name VARCHAR(200) NOT NULL,
+  limit_minutes SMALLINT NOT NULL,
+  used_minutes SMALLINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_limit_alerts_child
+  ON limit_alerts (child_id, created_at);
+
 -- APP ORDER: the parent's own ordering of the child's app list.
 CREATE TABLE IF NOT EXISTS app_order (
   child_id CHAR(36) NOT NULL REFERENCES children (id) ON DELETE CASCADE,
@@ -240,7 +255,7 @@ CREATE TABLE IF NOT EXISTS app_order (
 
 -- ---------------------------------------------------------------------
 -- PERMANENT RECORDS (Shaun, 2026-12-20: records "not changeable").
--- Alerts, arrivals and help requests can never be edited or deleted
+-- Alerts, arrivals, help requests and limit alerts can never be edited or deleted
 -- once written —
 -- not by the API, and not by direct SQL either. The only way through
 -- is the session setting beso.allow_restore = 'on', which ONLY the
@@ -260,6 +275,7 @@ BEGIN
       CASE TG_TABLE_NAME
         WHEN 'alerts' THEN 'alert'
         WHEN 'help_requests' THEN 'help request'
+        WHEN 'limit_alerts' THEN 'limit alert'
         ELSE 'arrival'
       END,
       CASE TG_OP WHEN 'UPDATE' THEN 'changed' ELSE 'deleted' END;
@@ -296,4 +312,14 @@ CREATE TRIGGER trg_help_requests_no_update
 DROP TRIGGER IF EXISTS trg_help_requests_no_delete ON help_requests;
 CREATE TRIGGER trg_help_requests_no_delete
   BEFORE DELETE ON help_requests
+  FOR EACH ROW EXECUTE FUNCTION beso_permanent_record();
+
+DROP TRIGGER IF EXISTS trg_limit_alerts_no_update ON limit_alerts;
+CREATE TRIGGER trg_limit_alerts_no_update
+  BEFORE UPDATE ON limit_alerts
+  FOR EACH ROW EXECUTE FUNCTION beso_permanent_record();
+
+DROP TRIGGER IF EXISTS trg_limit_alerts_no_delete ON limit_alerts;
+CREATE TRIGGER trg_limit_alerts_no_delete
+  BEFORE DELETE ON limit_alerts
   FOR EACH ROW EXECUTE FUNCTION beso_permanent_record();

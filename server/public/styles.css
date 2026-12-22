@@ -303,6 +303,14 @@ code { background: #eef2f1; padding: .1rem .4rem; border-radius: 6px; overflow-w
 }
 .help-card h3 { color: var(--beso-danger); font-size: 1.3rem; }
 .promise-card { background: var(--beso-teal-soft); border-color: var(--beso-teal); }
+/* Test tools: visually distinct so simulation is never mistaken
+   for real monitoring. */
+.test-tools {
+  background: var(--beso-amber-soft);
+  border: 2px dashed var(--beso-amber-ink);
+}
+.test-minutes { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; }
+.test-minutes .btn { flex: 1 1 auto; }
 a.btn { text-decoration: none; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -86,6 +86,32 @@
       <p class="lede">This is your Beso home. Messages from your parent and your safe places live here.</p>
       <div id="childMessages"></div>
       <div class="card">
+        <h3>⏰ My apps today</h3>
+        <div id="childApps"></div>
+        <p class="hint">Your parent sets these time limits with you.</p>
+      </div>
+      <!-- TEST tools (Shaun, 2026-12-22): simulation only. Real Beso
+           checks on the child's phone; this browser cannot watch
+           real apps like Messenger, so these stand in for it. -->
+      <div class="card test-tools">
+        <h3>🧪 Test tools <span class="pill amber">For testing only</span></h3>
+        <p><strong>This is a simulation — not real monitoring.</strong> Real Beso will check on your phone itself. This page can't watch real apps like Messenger, so these buttons pretend, to show what your parent would see.</p>
+        <label class="field">Pretend you typed this
+          <input id="testTypingText" type="text" maxlength="2000" placeholder="Type a sentence to check…" autocomplete="off">
+        </label>
+        <button type="button" id="testTypingBtn" class="btn btn-secondary btn-block">Check</button>
+        <p id="testTypingResult" class="hint" role="status" hidden></p>
+        <label class="field">Pretend you used this app
+          <select id="testUsageApp"></select>
+        </label>
+        <div class="test-minutes" role="group" aria-label="Minutes to add">
+          <button type="button" class="btn btn-secondary" data-test-minutes="1">+1 min</button>
+          <button type="button" class="btn btn-secondary" data-test-minutes="5">+5 min</button>
+          <button type="button" class="btn btn-secondary" data-test-minutes="15">+15 min</button>
+        </div>
+        <p id="testUsageResult" class="hint" role="status" hidden></p>
+      </div>
+      <div class="card">
         <h3>📍 My safe places</h3>
         <div id="childPlaces"></div>
         <p class="hint">Only your parent can add or change these.</p>
@@ -102,14 +128,14 @@
       <p class="lede">Beso helps your parent look after you. It is not for spying. Here is exactly what it shares — and what it never shares.</p>
       <h3 class="section-title">Your parent can see</h3>
       <div class="card"><h3>⏰ How much time you spend</h3>
-        <p>Your parent can see how long you used your phone today, and which apps. They set the time limits with you.</p></div>
+        <p>Your parent can see how long you spend in apps like TikTok, Messenger, Snapchat and WhatsApp, and they can set time limits and downtime, and pause browsing. They set the limits with you.</p></div>
       <div class="card"><h3>📍 When you arrive somewhere safe</h3>
         <p>When you get to a safe place like home or school, your parent gets a note saying you arrived. Beso does not show them a map of everywhere you go.</p></div>
       <div class="card"><h3>🔔 If a worrying word pops up</h3>
-        <p>Your parent picked some words to watch for — words that might mean someone is being unkind, or something is wrong. If one is used, your parent is told the word and the time. Just the word. Not your message, and not who you were talking to. It is a prompt for them to check in with you, like a tap on the shoulder.</p></div>
+        <p>Your parent picked some words to watch for — words that might mean someone is being unkind, or something is wrong. If one is used in Beso's browser or search, your parent is told the word and the time straight away. Just the word. Not your message, and not who you were talking to. It is a prompt for them to check in with you, like a tap on the shoulder.</p></div>
       <h3 class="section-title">Your parent cannot see</h3>
       <div class="card"><h3>💬 Your messages</h3>
-        <p>Your parent cannot read your messages. Beso never shows them what you wrote or what anyone sent you.</p></div>
+        <p>Your parent cannot read your messages — not in Messenger, WhatsApp, Snapchat, TikTok or anywhere else. Beso cannot and will not read them, and never shows your parent what you wrote or what anyone sent you. Your privacy is never compromised.</p></div>
       <div class="card"><h3>👥 Who you talk to</h3>
         <p>Beso does not tell your parent who you are chatting with.</p></div>
       <div class="card"><h3>📸 Your photos</h3>
@@ -163,6 +189,9 @@
       <h3 class="section-title">Help requests</h3>
       <p class="hint">When a child taps “I need help”, it appears here straight away — just who and when, nothing else. Help records are permanent, like alerts and arrivals.</p>
       <div id="helpRequestsList"></div>
+      <h3 class="section-title">Time-limit alerts</h3>
+      <p class="hint">When a child passes an app's time limit, you'll see it here — one per app per day. Limit records are permanent, like alerts and arrivals. (Until real phone monitoring is built, these come from the clearly-labelled test tools on the child's home.)</p>
+      <div id="limitAlertsList"></div>
       <h3 class="section-title">Arrivals at safe places</h3>
       <p class="hint">When a child arrives at a safe place, you'll see it here. Arrival and alert records are permanent — once written they cannot be changed or deleted, so the history is always there to come back to.</p>
       <div id="arrivalsList"></div>
@@ -227,7 +256,7 @@
       </div>
       <div class="card">
         <h3>How Beso works</h3>
-        <p>Parent can block browsing and set downtime remotely. This is not a system-wide internet kill switch — your child's phone enforces the rule on itself, wherever they are. Alerts tell you which word was used and which child, never the message itself, so the conversation stays between you and your child.</p>
+        <p>Parent can block browsing and set downtime remotely. This is not a system-wide internet kill switch — your child's phone enforces the rule on itself, wherever they are. You can see how long they spend in apps like TikTok, Messenger, Snapchat and WhatsApp and cut app and internet time as you see fit — monitored means time and limits only. Danger-word alerts come from Beso's browser and search and tell you which word was used and which child, never the message itself. Beso cannot and will not read messages inside other apps, and your family's privacy is never compromised.</p>
         <p class="hint">This dashboard runs locally — nothing leaves this computer.</p>
       </div>
     </section>
@@ -245,7 +274,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <footer>
-  <p>Beso — family screen time, with love. Parent can block browsing and set downtime remotely; your child's phone enforces the rule on itself.</p>
+  <p>Beso — family screen time, with love. Parent can block browsing and set downtime remotely; your child's phone enforces the rule on itself. Beso sees app time, never messages — privacy is never compromised.</p>
 </footer>
 <script src="app.js"></script>
 </body>

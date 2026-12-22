@@ -21,7 +21,7 @@ const CAN_SEE: { icon: string; title: string; body: string }[] = [
   {
     icon: '⏰',
     title: 'How much time you spend',
-    body: 'Your parent can see how long you used your phone today, and which apps. They set the time limits with you.',
+    body: 'Your parent can see how long you spend in apps like TikTok, Messenger, Snapchat and WhatsApp, and they can set time limits and downtime, and pause browsing. They set the limits with you.',
   },
   {
     icon: '📍',
@@ -31,7 +31,7 @@ const CAN_SEE: { icon: string; title: string; body: string }[] = [
   {
     icon: '🔔',
     title: 'If a worrying word pops up',
-    body: 'Your parent picked some words to watch for — words that might mean someone is being unkind, or something is wrong. If one is used, your parent is told the word and the time. Just the word. Not your message, and not who you were talking to. It is a prompt for them to check in with you, like a tap on the shoulder.',
+    body: 'Your parent picked some words to watch for — words that might mean someone is being unkind, or something is wrong. If one is used in Beso’s browser or search, your parent is told the word and the time straight away. Just the word. Not your message, and not who you were talking to. It is a prompt for them to check in with you, like a tap on the shoulder.',
   },
 ];
 
@@ -39,7 +39,7 @@ const CANNOT_SEE: { icon: string; title: string; body: string }[] = [
   {
     icon: '💬',
     title: 'Your messages',
-    body: 'Your parent cannot read your messages. Beso never shows them what you wrote or what anyone sent you.',
+    body: 'Your parent cannot read your messages — not in Messenger, WhatsApp, Snapchat, TikTok or anywhere else. Beso cannot and will not read them, and never shows your parent what you wrote or what anyone sent you. Your privacy is never compromised.',
   },
   {
     icon: '👥',

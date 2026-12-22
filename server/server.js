@@ -27,6 +27,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { db, init, uid, nowIso, todayStr, pruneOldLocations, describe } = require('./db');
 const { seedIfEmpty, DEFAULT_WATCH_WORDS } = require('./seed');
+const { APP_CATALOGUE } = require('./catalogue');
 const {
   hashPassword, verifyPassword, createSession, parentFromToken,
   deleteSession, createDeviceToken, childFromDeviceToken,
@@ -243,6 +244,10 @@ app.get('/api/backup', requireParent, async (req, res) => {
     helpRequests: (await db.all(`SELECT * FROM help_requests WHERE child_id ${inChildren}`, childIds)).map((r) => ({
       id: r.id, childId: r.child_id, createdAt: r.created_at,
     })),
+    limitAlerts: (await db.all(`SELECT * FROM limit_alerts WHERE child_id ${inChildren}`, childIds)).map((r) => ({
+      id: r.id, childId: r.child_id, appName: r.app_name,
+      limitMinutes: r.limit_minutes, usedMinutes: r.used_minutes, createdAt: r.created_at,
+    })),
     messages: (await db.all('SELECT * FROM messages WHERE family_id = ?', [family.id])).map((r) => ({
       id: r.id, childId: r.child_id, text: r.text, status: r.status,
       createdAt: r.created_at, deliveredAt: r.delivered_at, readAt: r.read_at,
@@ -297,6 +302,11 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
   if (!Array.isArray(b.helpRequests) || b.helpRequests.length > 5000) {
     return bad('"helpRequests" is not a list, or has implausibly many entries.');
   }
+  // limitAlerts added 2026-12-22; older backups restore as none.
+  if (b.limitAlerts === undefined) b.limitAlerts = [];
+  if (!Array.isArray(b.limitAlerts) || b.limitAlerts.length > 5000) {
+    return bad('"limitAlerts" is not a list, or has implausibly many entries.');
+  }
   if (b.children.length > 50) return bad('it has more than 50 children.');
   const isStr = (v, max = 500) => typeof v === 'string' && v.length <= max;
   const optStr = (v, max = 500) => v === null || v === undefined || isStr(v, max);
@@ -349,6 +359,13 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
     if (!h || !childIds.has(h.childId)) return bad('a help request belongs to a child who is not in the file.');
     if (!optStr(h.createdAt, 40)) return bad('a help request has a bad time.');
   }
+  for (const l of b.limitAlerts) {
+    try { assertNoForbiddenFields(l); } catch { return bad('a limit alert contains message content, which Beso never stores.'); }
+    if (!l || !childIds.has(l.childId)) return bad('a limit alert belongs to a child who is not in the file.');
+    if (!isStr(l.appName, 200) || !l.appName.trim()) return bad('a limit alert has no app name.');
+    if (!isInt(l.limitMinutes, 0, 1440) || !isInt(l.usedMinutes, 0, 10080)) return bad('a limit alert has bad minutes.');
+    if (!optStr(l.createdAt, 40)) return bad('a limit alert has a bad time.');
+  }
   for (const m of b.messages) {
     if (!m || !childIds.has(m.childId)) return bad('a message belongs to a child who is not in the file.');
     if (!isStr(m.text, 2000)) return bad('a parent message has bad text.');
@@ -382,7 +399,7 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
     try {
       const oldChildRows = await tx.all('SELECT id FROM children WHERE family_id = ?', [family.id]);
       for (const { id } of oldChildRows) {
-        for (const table of ['messages', 'arrivals', 'alerts', 'help_requests', 'usage_daily', 'app_order', 'rules', 'places', 'pairing_codes', 'device_tokens', 'locations']) {
+        for (const table of ['messages', 'arrivals', 'alerts', 'help_requests', 'limit_alerts', 'usage_daily', 'app_order', 'rules', 'places', 'pairing_codes', 'device_tokens', 'locations']) {
           await tx.run(`DELETE FROM ${table} WHERE child_id = ?`, [id]);
         }
       }
@@ -431,6 +448,10 @@ app.post('/api/backup/restore', requireParent, async (req, res) => {
       }
       for (const h of b.helpRequests) {
         await tx.run('INSERT INTO help_requests (id, child_id, created_at) VALUES (?, ?, ?)', [uid(), newChildId.get(h.childId), h.createdAt || nowIso()]);
+      }
+      for (const l of b.limitAlerts) {
+        await tx.run('INSERT INTO limit_alerts (id, child_id, app_name, limit_minutes, used_minutes, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [uid(), newChildId.get(l.childId), l.appName, l.limitMinutes, l.usedMinutes, l.createdAt || nowIso()]);
       }
       for (const m of b.messages) {
         await tx.run('INSERT INTO messages (id, child_id, family_id, text, status, created_at, delivered_at, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [uid(), newChildId.get(m.childId), family.id, m.text, m.status ?? 'sent',
@@ -482,6 +503,15 @@ app.post('/api/children', requireParent, async (req, res) => {
     `INSERT INTO children (id, family_id, name, age, device, daily_limit_minutes)
      VALUES (?, ?, ?, ?, ?, ?)`,
   [id, family.id, name, age, device, dailyLimitMinutes || 180]);
+  // Monitored-apps catalogue (Shaun, 2026-12-22): every new child
+  // starts with time/limit rules for the apps children actually use.
+  // Monitoring = time, limits, downtime, blocking — never message
+  // content. Parents can change or remove any of these.
+  for (const app of APP_CATALOGUE) {
+    await db.run(
+      'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, NULL, ?, ?, ?, FALSE)',
+      [uid(), id, app.androidPackage, app.appName, app.defaultLimitMinutes]);
+  }
   res.status(201).json(rowToChild(await db.get('SELECT * FROM children WHERE id = ?', [id])));
 });
 
@@ -585,6 +615,37 @@ app.delete('/api/children/:id', requireParent, async (req, res) => {
     await tx.run('DELETE FROM children WHERE id = ?', [found.child.id]);
   });
   res.json({ ok: true, deleted: found.child.id });
+});
+
+// ---------------------------------------------------------------- app catalogue
+// Monitored apps = time/limits/downtime/blocking only. Beso cannot
+// and will not read messages inside these apps (Shaun, 2026-12-22;
+// docs/PRIVACY_AND_ENCRYPTION.md).
+app.get('/api/app-catalogue', requireParent, async (req, res) => {
+  res.json({
+    note: 'Monitored means time, limits, downtime and blocking only — Beso cannot and will not read messages inside these apps.',
+    apps: APP_CATALOGUE,
+  });
+});
+
+// Quick-add for existing children: adds any catalogue apps that have
+// no rule yet, and never touches existing rules (a parent's custom
+// limit, e.g. 1 minute, survives exactly as set).
+app.post('/api/children/:id/rules/catalogue', requireParent, async (req, res) => {
+  const found = await childInFamily(req, req.params.id);
+  if (!found) return sendErr(res, 404, 'Child not found.');
+  const existing = await db.all(
+    'SELECT app_name FROM rules WHERE child_id = ? AND app_name IS NOT NULL', [found.child.id]);
+  const have = new Set(existing.map((r) => r.app_name.toLowerCase()));
+  const added = [];
+  for (const app of APP_CATALOGUE) {
+    if (have.has(app.appName.toLowerCase())) continue;
+    await db.run(
+      'INSERT INTO rules (id, child_id, app_token, android_package, app_name, limit_minutes, blocked) VALUES (?, ?, NULL, ?, ?, ?, FALSE)',
+      [uid(), found.child.id, app.androidPackage, app.appName, app.defaultLimitMinutes]);
+    added.push(app.appName);
+  }
+  res.json({ ok: true, added, alreadyThere: APP_CATALOGUE.length - added.length });
 });
 
 // ---------------------------------------------------------------- rules
@@ -756,6 +817,172 @@ app.get('/api/help-requests', requireParent, async (req, res) => {
 // Help records are permanent too — route kept for a clear answer.
 app.delete('/api/help-requests/:id', requireParent, async (req, res) => {
   return sendErr(res, 403, 'Help request records are permanent and cannot be deleted.');
+});
+
+// ---------------------------------------------------------------- test tools
+// Child-side TEST tools (Shaun, 2026-12-22): clearly-labelled
+// simulation so the alert flow can be proved before real device
+// monitoring exists. Nothing here watches a real app (e.g.
+// Messenger) — the child types/adds minutes by hand, standing in
+// for what the real app will one day check on the child's phone.
+// Privacy rules are identical to the real thing: simulated text is
+// checked in memory and never stored, logged or returned; the
+// child is never told which watch word matched (the list is
+// confidential); an alert stores only word/child/time/broad place.
+async function requireDevice(req, res) {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const device = await childFromDeviceToken(token);
+  if (!device) { sendErr(res, 401, 'A paired child device token is required.'); return null; }
+  return device;
+}
+
+// Case-, apostrophe- and punctuation-insensitive normalisation, so
+// "dont tell anyone" matches the watch phrase "don't tell anyone".
+function normaliseForMatch(s) {
+  return ' ' + String(s || '')
+    .toLowerCase()
+    .replace(/['’‘`]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim() + ' ';
+}
+
+app.post('/api/child/simulate-typing', async (req, res) => {
+  const device = await requireDevice(req, res);
+  if (!device) return;
+  const text = String((req.body || {}).text || '');
+  if (!text.trim()) return sendErr(res, 400, 'Type something first.');
+  if (text.length > 2000) return sendErr(res, 400, 'That is too long to check — try a shorter sentence.');
+  const haystack = normaliseForMatch(text);
+  const words = await db.all(
+    'SELECT * FROM watch_words WHERE family_id = ? AND enabled = TRUE', [device.family_id]);
+  const seen = new Set();
+  const matched = [];
+  for (const w of words) {
+    const needle = normaliseForMatch(w.word);
+    if (needle.trim().length < 2 || seen.has(needle)) continue;
+    // Whole-phrase match: padded spaces on both sides.
+    if (haystack.includes(needle)) { seen.add(needle); matched.push(w); }
+  }
+  for (const w of matched) {
+    await db.run(
+      'INSERT INTO alerts (id, child_id, word, broad_place, tier, group_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    // broadPlace: 'child app' is the closest existing valid value —
+    // the simulation stands in for checking inside the child's app.
+    [uid(), device.child_id, w.word, 'child app', w.tier, w.group_id, nowIso()]);
+  }
+  // Neutral either way: never reveal whether/what matched.
+  res.json({ ok: true, matched: matched.length > 0, count: matched.length });
+});
+
+// The child's apps today: per-app rules merged with today's usage,
+// so an app with a limit shows even before any use is recorded.
+async function childAppsToday(childId) {
+  const rules = await db.all(
+    'SELECT * FROM rules WHERE child_id = ? AND app_name IS NOT NULL ORDER BY app_name', [childId]);
+  const usage = await db.all(
+    'SELECT * FROM usage_daily WHERE child_id = ? AND date = ?', [childId, todayStr()]);
+  const byName = new Map();
+  for (const r of rules) {
+    byName.set(r.app_name, {
+      appName: r.app_name, limitMinutes: r.limit_minutes ?? null,
+      usedMinutes: 0, blocked: Boolean(r.blocked),
+    });
+  }
+  for (const u of usage) {
+    const existing = byName.get(u.app_name);
+    if (existing) {
+      existing.usedMinutes = u.minutes_today;
+      if (existing.limitMinutes == null) existing.limitMinutes = u.limit_minutes ?? null;
+    } else {
+      byName.set(u.app_name, {
+        appName: u.app_name, limitMinutes: u.limit_minutes ?? null,
+        usedMinutes: u.minutes_today, blocked: false,
+      });
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.appName.localeCompare(b.appName));
+}
+
+app.get('/api/child/apps', async (req, res) => {
+  const device = await requireDevice(req, res);
+  if (!device) return;
+  res.json({ date: todayStr(), apps: await childAppsToday(device.child_id) });
+});
+
+function rowToLimitAlert(r) {
+  return {
+    id: r.id, childId: r.child_id,
+    ...(r.child_name !== undefined ? { childName: r.child_name } : {}),
+    appName: r.app_name, limitMinutes: r.limit_minutes,
+    usedMinutes: r.used_minutes, createdAt: r.created_at,
+  };
+}
+
+// Simulate app use: add minutes to today's usage for one app. The
+// first time usage goes OVER the app's limit today, a permanent
+// limit alert is written for the parent (one per child/app/day —
+// further adds do not spam). At exactly the limit: no alert yet.
+app.post('/api/child/simulate-usage', async (req, res) => {
+  const device = await requireDevice(req, res);
+  if (!device) return;
+  const appName = String((req.body || {}).appName || '').trim();
+  const minutes = (req.body || {}).minutes;
+  if (!appName) return sendErr(res, 400, 'Pick an app first.');
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) {
+    return sendErr(res, 400, 'Add between 1 and 240 minutes at a time.');
+  }
+  const apps = await childAppsToday(device.child_id);
+  const app = apps.find((a) => a.appName === appName);
+  if (!app) return sendErr(res, 400, 'That app is not on your list — ask your parent to add it first.');
+  const result = await db.transaction(async (tx) => {
+    const row = await tx.get(
+      `INSERT INTO usage_daily (id, child_id, date, app_name, category, minutes_today, limit_minutes, last_used)
+       VALUES (?, ?, ?, ?, '', ?, ?, ?)
+       ON CONFLICT (child_id, date, app_name) DO UPDATE SET
+         minutes_today = usage_daily.minutes_today + EXCLUDED.minutes_today,
+         limit_minutes = COALESCE(EXCLUDED.limit_minutes, usage_daily.limit_minutes),
+         last_used = EXCLUDED.last_used
+       RETURNING minutes_today, limit_minutes`,
+    [uid(), device.child_id, todayStr(), appName, minutes, app.limitMinutes, nowIso()]);
+    const used = row.minutes_today;
+    const limit = app.limitMinutes ?? row.limit_minutes ?? null;
+    let limitAlertCreated = false;
+    if (limit != null && used > limit) {
+      const existing = await tx.get(
+        `SELECT id FROM limit_alerts
+         WHERE child_id = ? AND app_name = ? AND created_at::date = ?::date LIMIT 1`,
+      [device.child_id, appName, todayStr()]);
+      if (!existing) {
+        await tx.run(
+          'INSERT INTO limit_alerts (id, child_id, app_name, limit_minutes, used_minutes) VALUES (?, ?, ?, ?, ?)',
+        [uid(), device.child_id, appName, limit, used]);
+        limitAlertCreated = true;
+      }
+    }
+    return { used, limit, limitAlertCreated };
+  });
+  res.json({
+    ok: true, appName, usedMinutes: result.used, limitMinutes: result.limit,
+    overLimit: result.limit != null && result.used > result.limit,
+    limitAlertCreated: result.limitAlertCreated,
+  });
+});
+
+app.get('/api/limit-alerts', requireParent, async (req, res) => {
+  const family = await familyFor(req);
+  if (!family) return res.json([]);
+  const rows = await db.all(
+    `SELECT l.*, c.name AS child_name
+     FROM limit_alerts l JOIN children c ON c.id = l.child_id
+     WHERE c.family_id = ?
+     ORDER BY l.created_at DESC LIMIT 50`,
+  [family.id]);
+  res.json(rows.map(rowToLimitAlert));
+});
+
+// Limit records are permanent too — route kept for a clear answer.
+app.delete('/api/limit-alerts/:id', requireParent, async (req, res) => {
+  return sendErr(res, 403, 'Limit alert records are permanent and cannot be deleted.');
 });
 
 // ---------------------------------------------------------------- messages

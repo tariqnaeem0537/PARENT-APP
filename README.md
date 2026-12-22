@@ -165,6 +165,18 @@ created anywhere in the app must go through it. If a future feature would
 need more than that, it must be approved by Shaun first — do not add it
 silently.
 
+## Privacy and encryption — Shaun's rule (2026-12-22)
+
+Zero desire to read children's messages, and never add that ability.
+Monitored apps (TikTok, Messenger, Snapchat, WhatsApp and the rest of the
+catalogue) are monitored for **time, limits, downtime and blocking only**;
+danger-word alerts come from Beso's browser/search and carry word + child +
+time + broad place, never the message. Privacy is never compromised, and
+production data must be encrypted so even the app owner cannot see what
+users are reading or where they are. Full stance, current honest state
+(passwords/codes/tokens hashed; end-to-end encryption **not built yet**)
+and production design: `docs/PRIVACY_AND_ENCRYPTION.md`.
+
 ## Next decisions (Shaun)
 
 1. Individual vs company (Pty Ltd) developer account.

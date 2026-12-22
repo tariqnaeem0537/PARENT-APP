@@ -246,6 +246,52 @@ export async function listHelpRequests(): Promise<HelpRequest[]> {
   return get('/api/help-requests');
 }
 
+// ---------------------------------------------------------------- test tools
+// TEST ONLY (Shaun, 2026-12-22): clearly-labelled simulation that
+// stands in for real on-device monitoring, which is still stubbed.
+// Nothing here watches a real app. Simulated text is checked on
+// the server and never stored; the response never reveals which
+// watch word matched (the list is confidential from the child).
+export interface ChildAppToday {
+  appName: string;
+  limitMinutes: number | null;
+  usedMinutes: number;
+  blocked: boolean;
+}
+
+/** Child side (test): my apps today with limits and simulated use. */
+export async function fetchMyApps(): Promise<{ date: string; apps: ChildAppToday[] }> {
+  return childRequest('/api/child/apps');
+}
+
+/** Child side (test): pretend I typed this. Neutral result only. */
+export async function simulateTyping(text: string): Promise<{ ok: boolean; matched: boolean; count: number }> {
+  return childRequest('/api/child/simulate-typing', { method: 'POST', body: JSON.stringify({ text }) });
+}
+
+/** Child side (test): pretend I used an app for N more minutes. */
+export async function simulateUsage(appName: string, minutes: number): Promise<{
+  ok: boolean; appName: string; usedMinutes: number;
+  limitMinutes: number | null; overLimit: boolean; limitAlertCreated: boolean;
+}> {
+  return childRequest('/api/child/simulate-usage', { method: 'POST', body: JSON.stringify({ appName, minutes }) });
+}
+
+export interface LimitAlert {
+  id: string;
+  childId: string;
+  childName?: string;
+  appName: string;
+  limitMinutes: number;
+  usedMinutes: number;
+  createdAt: string;
+}
+
+/** Parent side: time-limit alerts for my family, newest first. */
+export async function listLimitAlerts(): Promise<LimitAlert[]> {
+  return get('/api/limit-alerts');
+}
+
 // ---------------------------------------------------------------- watch words
 export async function listWatchWords(): Promise<WatchWordRow[]> {
   return get('/api/watch-words');

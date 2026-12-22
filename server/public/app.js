@@ -19,6 +19,7 @@ let children = [];
 let alerts = [];
 let arrivals = [];
 let helpRequests = [];
+let limitAlerts = [];
 let words = [];
 let signupMode = false;
 let selectedChildId = null;
@@ -243,8 +244,16 @@ function unseenHelpRequests() {
     return !Number.isFinite(t) || t > seen;
   }).length;
 }
+// Limit alerts count the same way (same seen-stamp as help/arrivals).
+function unseenLimitAlerts() {
+  const seen = alertsSeenAt();
+  return limitAlerts.filter((l) => {
+    const t = new Date(l.createdAt).getTime();
+    return !Number.isFinite(t) || t > seen;
+  }).length;
+}
 function updateAlertBadge() {
-  const n = alerts.filter((a) => !a.acknowledged).length + unseenArrivals() + unseenHelpRequests();
+  const n = alerts.filter((a) => !a.acknowledged).length + unseenArrivals() + unseenHelpRequests() + unseenLimitAlerts();
   $('alertCount').hidden = n === 0;
   $('alertCount').textContent = n;
 }
@@ -299,10 +308,12 @@ async function refreshAll(opts = {}) {
     alerts = await api('/api/alerts');
     arrivals = await api('/api/arrivals');
     helpRequests = await api('/api/help-requests');
+    limitAlerts = await api('/api/limit-alerts');
     words = await api('/api/watch-words');
     renderHomeSummary();
     renderChildren();
     renderHelpRequests();
+    renderLimitAlerts();
     renderAlerts();
     renderArrivals();
     renderWords();
@@ -343,9 +354,11 @@ function renderHomeSummary() {
   if (!el) return;
   const needAttention = alerts.filter((a) => !a.acknowledged).length;
   const helpWaiting = unseenHelpRequests();
-  el.classList.toggle('attention', needAttention > 0 || helpWaiting > 0);
+  const limitWaiting = unseenLimitAlerts();
+  el.classList.toggle('attention', needAttention > 0 || helpWaiting > 0 || limitWaiting > 0);
   if (!children.length) el.textContent = 'Add your first child below to get started.';
   else if (helpWaiting) el.textContent = `🆘 ${helpWaiting} help request${helpWaiting === 1 ? '' : 's'} — a child asked for help. Tap Alerts below.`;
+  else if (limitWaiting) el.textContent = `⏰ ${limitWaiting} time-limit alert${limitWaiting === 1 ? '' : 's'} — a child passed an app limit. Tap Alerts below.`;
   else if (needAttention) el.textContent = `${needAttention} alert${needAttention === 1 ? '' : 's'} need${needAttention === 1 ? 's' : ''} your attention — tap Alerts below.`;
   else el.textContent = 'All quiet — no alerts need your attention. 💛';
 }
@@ -454,6 +467,8 @@ async function openChild(id) {
       </div>
       ${rules.map((r) => `<div class="row" draggable="true" data-rule-app="${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}"><span><span class="drag-handle" title="Hold and drag to move this app up or down">⠿</span> ${esc(r.appName || r.appToken || r.androidPackage || 'Rule')}</span><span>${r.limitMinutes ? r.limitMinutes + ' min' : ''} ${r.blocked ? '· Blocked' : ''} <button data-block-rule="${r.id}" class="secondary">${r.blocked ? 'Unblock' : 'Block'}</button> <button data-del-rule="${r.id}" class="danger">Remove</button></span></div>`).join('') || '<p class="muted">No per-app rules yet.</p>'}
       <p class="hint">Hold the <strong>⠿</strong> handle next to an app and drag it up or down — same order as the Today list above.</p>
+      <button id="addCatalogueBtn" class="btn btn-secondary">Add monitored apps</button>
+      <p class="hint">Adds TikTok, Messenger, Snapchat, WhatsApp, Instagram, YouTube, Roblox, Discord, Telegram, Reddit, X, BeReal, Threads, Chrome and Safari with starter daily limits — only the ones ${esc(detail.name)} doesn't have yet. Your existing limits stay exactly as you set them. Monitored means time, limits, downtime and blocking only: Beso cannot and will not read messages inside these apps.</p>
       </div>
       <div class="collapse-head"><button class="collapse-toggle" data-collapse="message" title="Collapse this section">▾</button><h4>Message ${esc(detail.name)}</h4></div>
       <div class="collapse-body" data-body="message">
@@ -638,6 +653,15 @@ async function openChild(id) {
     };
   });
   $('addRuleBtn').onclick = () => { $('addRuleForm').hidden = !$('addRuleForm').hidden; $('ruleAppName').focus(); };
+  $('addCatalogueBtn').onclick = async () => {
+    try {
+      const r = await api('/api/children/' + id + '/rules/catalogue', { method: 'POST' });
+      showToast(r.added.length
+        ? 'Added ' + r.added.length + ' monitored app' + (r.added.length === 1 ? '' : 's') + ' for ' + detail.name + '.'
+        : detail.name + ' already has all the monitored apps.');
+      await refreshAll(); await openChild(id);
+    } catch (err) { showError(err.message); }
+  };
   $('saveRule').onclick = async () => {
     const appName = $('ruleAppName').value.trim();
     if (!appName) { showError('Type an app name first.'); return; }
@@ -776,6 +800,24 @@ function renderHelpRequests() {
       <h3>🆘 ${esc(h.childName || childName(h.childId))} asked for help</h3>
       <p class="muted">${new Date(h.createdAt).toLocaleString()}</p>
       <p>Check in with ${esc(h.childName || childName(h.childId))} as soon as you can. If a child may be in immediate danger, call 000. Kids Helpline 1800 55 1800.</p>
+    </div>`).join('');
+}
+
+// --- time-limit alerts ---
+// A child passed an app's limit (Shaun, 2026-12-22). One per
+// app per day, permanent like alerts/arrivals/help.
+function renderLimitAlerts() {
+  const list = $('limitAlertsList');
+  if (!list) return;
+  if (!limitAlerts.length) {
+    list.innerHTML = '<div class="empty-state"><span class="empty-icon" aria-hidden="true">⏰</span><p><strong>No time-limit alerts.</strong></p><p class="muted">If a child passes an app limit, you will see it here.</p></div>';
+    return;
+  }
+  list.innerHTML = limitAlerts.map((l) => `
+    <div class="card">
+      <span class="pill amber">Time limit</span>
+      <strong> ⏰ ${esc(l.childName || childName(l.childId))} passed the ${fmtMins(l.limitMinutes)} ${esc(l.appName)} limit</strong>
+      <p class="muted">${fmtMins(l.usedMinutes)} used · ${new Date(l.createdAt).toLocaleString()}</p>
     </div>`).join('');
 }
 
@@ -1021,8 +1063,10 @@ async function loadChildHome() {
     // Fetching messages marks them delivered on the server.
     const messages = await childApi('/api/child/messages');
     const places = await childApi('/api/child/places');
+    const appsData = await childApi('/api/child/apps');
     renderChildMessages(messages);
     renderChildPlaces(places);
+    renderChildApps(appsData.apps || []);
   } catch (err) {
     if (err.status === 401) {
       // Token no longer valid (e.g. family restored): pair again.
@@ -1062,6 +1106,39 @@ function renderChildMessages(messages) {
       }
     };
   });
+}
+
+// My apps today + the test-tools app picker. Usage here comes from
+// the simulation buttons below until real phone monitoring exists —
+// the section is labelled as testing, never as real measurement.
+function renderChildApps(apps) {
+  const box = $('childApps');
+  if (box) {
+    if (!apps.length) {
+      box.innerHTML = '<p class="muted">No apps yet. Your parent can add apps and time limits for you.</p>';
+    } else {
+      box.innerHTML = apps.map((a) => {
+        const limit = a.limitMinutes;
+        const pct = limit != null && limit > 0 ? Math.min(100, Math.round((a.usedMinutes / limit) * 100)) : 0;
+        const barClass = limit != null && a.usedMinutes > limit ? 'over' : pct >= 80 ? 'near' : '';
+        const label = limit != null
+          ? `${fmtMins(a.usedMinutes)} of ${fmtMins(limit)}${a.usedMinutes > limit ? ' — over the limit' : ''}`
+          : `${fmtMins(a.usedMinutes)} · no limit`;
+        return `<div class="progress">
+          <div class="progress-label"><span>${esc(a.appName)}${a.blocked ? ' <span class="pill grey">Paused</span>' : ''}</span><span>${label}</span></div>
+          ${limit != null ? `<div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="${limit}" aria-valuenow="${Math.min(a.usedMinutes, limit)}" aria-label="${esc(a.appName)} time today"><div class="progress-fill ${barClass}" style="width:${pct}%"></div></div>` : ''}
+        </div>`;
+      }).join('');
+    }
+  }
+  const select = $('testUsageApp');
+  if (select) {
+    const current = select.value;
+    select.innerHTML = apps.length
+      ? apps.map((a) => `<option value="${esc(a.appName)}">${esc(a.appName)}</option>`).join('')
+      : '<option value="">No apps yet</option>';
+    if (apps.some((a) => a.appName === current)) select.value = current;
+  }
 }
 
 function renderChildPlaces(places) {
@@ -1192,6 +1269,54 @@ $('childSeeBack').onclick = () => showChildView('home');
 $('childHelpBtn').onclick = () => { renderChildHelp('idle'); showChildView('help'); };
 $('childHelpBack').onclick = () => showChildView('home');
 $('childRefreshBtn').onclick = () => loadChildHome();
+// Test tools (simulation only): typing is checked by the server and
+// never stored; the reply is neutral either way so the confidential
+// watch-word list is never revealed to the child.
+$('testTypingBtn').onclick = async () => {
+  const input = $('testTypingText');
+  const result = $('testTypingResult');
+  const text = input.value.trim();
+  if (!text) { result.hidden = false; result.textContent = 'Type a sentence first, then tap Check.'; return; }
+  $('testTypingBtn').disabled = true;
+  try {
+    await childApi('/api/child/simulate-typing', { method: 'POST', body: JSON.stringify({ text }) });
+    input.value = '';
+    result.hidden = false;
+    result.textContent = "Thanks — that's been checked. (Test only: nothing you typed was saved.)";
+  } catch (err) {
+    result.hidden = false;
+    result.textContent = err.message;
+  } finally {
+    $('testTypingBtn').disabled = false;
+  }
+};
+document.querySelectorAll('[data-test-minutes]').forEach((b) => {
+  b.onclick = async () => {
+    const appName = $('testUsageApp').value;
+    const result = $('testUsageResult');
+    if (!appName) { result.hidden = false; result.textContent = 'No apps yet — ask your parent to add one first.'; return; }
+    b.disabled = true;
+    try {
+      const data = await childApi('/api/child/simulate-usage', {
+        method: 'POST',
+        body: JSON.stringify({ appName, minutes: Number(b.dataset.testMinutes) }),
+      });
+      result.hidden = false;
+      result.textContent = data.limitMinutes != null
+        ? (data.overLimit
+          ? `That's ${fmtMins(data.usedMinutes)} on ${appName} today — over your ${fmtMins(data.limitMinutes)} limit. Time for a break. 💛`
+          : `That's ${fmtMins(data.usedMinutes)} of your ${fmtMins(data.limitMinutes)} on ${appName} today.`)
+        : `That's ${fmtMins(data.usedMinutes)} on ${appName} today.`;
+      const appsData = await childApi('/api/child/apps');
+      renderChildApps(appsData.apps || []);
+    } catch (err) {
+      result.hidden = false;
+      result.textContent = err.message;
+    } finally {
+      b.disabled = false;
+    }
+  };
+});
 $('childUnpairBtn').onclick = () => {
   if (!confirm('Unpair this browser? You will need a new code from your parent to join again.')) return;
   clearChildPairing();
