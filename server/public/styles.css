@@ -126,6 +126,8 @@ footer { max-width: 960px; margin: 0 auto; padding: 0 1rem 7rem; color: var(--be
 .progress-fill.near { background: var(--beso-coral); }
 .progress-fill.over { background: var(--beso-danger); }
 
+[hidden] { display: none !important; }
+
 /* Buttons — every target at least 48px tall */
 .btn, button {
   min-height: var(--beso-touch);
