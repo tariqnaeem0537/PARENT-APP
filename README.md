@@ -176,6 +176,10 @@ production data must be encrypted so even the app owner cannot see what
 users are reading or where they are. Full stance, current honest state
 (passwords/codes/tokens hashed; end-to-end encryption **not built yet**)
 and production design: `docs/PRIVACY_AND_ENCRYPTION.md`.
+Why Beso cannot (and will not) track text typed inside TikTok/Messenger/
+WhatsApp, the two policy-risky workarounds rejected, and how per-app
+screen time genuinely works on Android vs iPhone:
+`docs/KEYWORD_MONITORING_AND_SCREEN_TIME.md`.
 
 ## Next decisions (Shaun)
 
